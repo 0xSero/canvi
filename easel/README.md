@@ -51,8 +51,10 @@ On the machine that will host it:
     easel serve --url https://HOST.TAILNET.ts.net:8443        # listens on 127.0.0.1:7070
     tailscale serve --bg --https=8443 http://127.0.0.1:7070
 
-`../deploy.sh` does all of this for the machines it names: builds, copies the
-binary, installs the skill, and runs `easel` and `easel node` as user services.
+`../deploy.sh` does all of this for the machines it names: it builds for
+Linux and macOS, copies the binary, installs the skill and the canvas rule in
+every agent harness it finds, and runs `easel` and `easel node` as user
+services.
 
 Data lives in `~/.local/share/easel`. Back it up by copying the folder.
 
@@ -63,12 +65,24 @@ On every machine where agents run:
     easel doctor                              # checks the server, your identity, and t3
     easel node                                # run as a user service: delivers comments to T3 threads
 
-Teach agents about it with the skill, which is the same text for all of them:
+Teach agents about it with the skill, which is the same text for all of them.
+`~/.agents/skills` is the folder most harnesses read (Codex, Gemini, Cursor,
+opencode, Amp, Kimi, Qwen, Crush); Claude Code, pi, Hermes and Droid read
+their own (`~/.claude`, `~/.pi/agent`, `~/.hermes`, `~/.factory`):
 
+    mkdir -p ~/.agents/skills/easel && easel skill > ~/.agents/skills/easel/SKILL.md
     mkdir -p ~/.claude/skills/easel && easel skill > ~/.claude/skills/easel/SKILL.md
 
-For an agent without skills, one line in its instructions file is enough:
-"To show the user a page, run `easel skill` and follow it."
+A skill is read only when an agent thinks it applies. To make Easel the canvas
+every time, including in a harness that has a canvas of its own, put the rule
+in the instructions file the harness reads at the start of each session
+(`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`,
+`~/.config/opencode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.factory/AGENTS.md`):
+
+> Easel is the canvas on this tailnet. Whenever something should be shown,
+> shared or published as a page, publish it with the `easel` command and give
+> the person the link. Do not publish to any other hosted canvas unless the
+> person names that service. The `easel` skill says how; `easel skill` prints it.
 
 ## How it works with T3 Code
 

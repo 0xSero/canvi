@@ -48,7 +48,8 @@ On every machine where agents run:
     mkdir -p ~/.config/easel && echo https://HOST.TAILNET.ts.net:8443 > ~/.config/easel/url
     easel doctor                # checks the server, your identity and the t3 command
     easel node                  # as a user service: delivers "Send to agent" comments to T3 threads
-    mkdir -p ~/.claude/skills/easel && easel skill > ~/.claude/skills/easel/SKILL.md
+    mkdir -p ~/.agents/skills/easel && easel skill > ~/.agents/skills/easel/SKILL.md   # most harnesses
+    mkdir -p ~/.claude/skills/easel && easel skill > ~/.claude/skills/easel/SKILL.md   # Claude Code
 
 Then:
 
@@ -56,8 +57,11 @@ Then:
     # id: k3f9x2…   version: 1   url: https://HOST.TAILNET.ts.net:8443/a/k3f9x2…
 
 [`deploy.sh`](deploy.sh) does all of the above for the machines it names:
-it builds, copies the binary, installs the skill, and runs `easel` and
-`easel node` as user services.
+it builds for Linux and macOS, copies the binary, installs the skill in every
+agent harness it finds, and runs `easel` and `easel node` as user services. It
+also writes one rule into each harness's instructions file, so that agents use
+Easel as the canvas and not a hosted one; the rule and the folders are listed
+in [`easel/README.md`](easel/README.md#run-it).
 
 To try it on one machine with no tailnet, give it a stand-in identity:
 

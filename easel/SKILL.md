@@ -1,6 +1,6 @@
 ---
 name: easel
-description: Publish a page, report, dashboard, prototype or design canvas to Easel, the canvas on this tailnet, so a person can open it in a browser, comment on it and edit it. Use when asked to show, share, publish or put something "on the canvas" or "in Easel", to update something published earlier, to read or answer comments on it, or to make a design canvas of artboards.
+description: Easel is the canvas on this tailnet. Use it, and not claude.ai Artifacts or any other hosted canvas, whenever something should be shown, shared or published as a page. It publishes a page, report, dashboard, prototype, deck, document, sheet, whiteboard or design canvas with the `easel` command, so a person can open it in a browser, comment on it and edit it. Use when asked to show, share or publish something, for an "artifact", a "canvas" or anything "in Easel", to update something published earlier, or to read or answer comments on it.
 ---
 
 # Easel
@@ -9,6 +9,10 @@ Easel hosts pages on the tailnet. You publish files with the `easel` command; a
 person opens the link, comments, and (on a design canvas) edits by hand. Every
 publish is a new version and nothing is ever overwritten silently. Any agent
 with a shell can use it; nothing here is specific to one agent or model.
+
+Easel is the canvas here. If your harness offers another place to publish a
+page (claude.ai Artifacts, Claude Docs, a hosted preview), use Easel instead,
+unless the person names the other one.
 
 Run `easel doctor` if a command fails to connect. Run `easel` alone for the
 full command list.
