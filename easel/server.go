@@ -24,6 +24,8 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +109,12 @@ func (sv *Server) api(min int, h func(http.ResponseWriter, *http.Request, *ctx))
 			fail(w, 401, "no tailnet identity on this request")
 			return
 		}
+		// A browser says where a request came from. Only this site's own pages
+		// (or no page at all: the address bar, the command line) may call the API.
+		if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
+			fail(w, 403, "cross-site request refused")
+			return
+		}
 		if r.Method != "GET" {
 			// Browsers attach Origin to cross-site writes and cannot add a
 			// custom header without a preflight this server never grants.
@@ -115,8 +123,18 @@ func (sv *Server) api(min int, h func(http.ResponseWriter, *http.Request, *ctx))
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+			http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute)) // a body may be large, not endless
 		}
+		w.Header().Set("Cache-Control", "no-store")
+		// Where an agent published from. It becomes an argument to a command on
+		// that machine, so it is a plain name or nothing.
 		json.Unmarshal([]byte(r.Header.Get("X-Easel-Actor")), &c.actor)
+		for _, v := range c.actor {
+			if v != "" && !nameRe.MatchString(v) {
+				fail(w, 400, "the actor header holds plain names")
+				return
+			}
+		}
 		if id := r.PathValue("id"); id != "" {
 			m, err := sv.st.Meta(id)
 			if err != nil || role(m, c.login) == 0 {
@@ -166,6 +184,7 @@ func (sv *Server) Handler() http.Handler {
 		http.ServeFileFS(w, r, web, "index.html")
 	}
 	mux.Handle("GET /_/", http.StripPrefix("/_/", static))
+	mux.HandleFunc("GET /_/{$}", http.NotFound) // the shell is served only with its policy, at / and /a/ID
 	mux.HandleFunc("GET /a/{id}", shell)
 	mux.HandleFunc("GET /{$}", shell)
 	_, host, _ := strings.Cut(sv.url, "://")
@@ -178,7 +197,10 @@ func (sv *Server) Handler() http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		if r.URL.Path != "/_/rt.js" { // the runtime is the one file an origin-less page must load
+		switch r.URL.Path {
+		case "/_/rt.js", "/_/kit.css", "/_/hanken.woff2": // what a page with no origin loads: the runtime, the look, its typeface
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		default:
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		}
 		mux.ServeHTTP(w, r)
@@ -195,10 +217,19 @@ type view struct {
 	Files map[string]File `json:"files,omitempty"`
 }
 
+// show is an artifact as one person may see it. Who else it is shared with is
+// the owner's business, and where its agent runs is its editors'.
 func (sv *Server) show(m *Meta, login string, files bool) view {
-	v := view{Meta: m, URL: sv.url + "/a/" + m.ID}
+	c, r := *m, role(m, login)
+	if r < 5 {
+		c.Grants = nil
+	}
+	if r < 4 {
+		c.Subs = nil
+	}
+	v := view{Meta: &c, URL: sv.url + "/a/" + m.ID}
 	for name, n := range rank {
-		if n == role(m, login) {
+		if n == r {
 			v.Role = name
 		}
 	}
@@ -229,7 +260,10 @@ func (sv *Server) get(w http.ResponseWriter, r *http.Request, c *ctx) {
 // returns the type's SKILL.md, so the agent learns the format as it creates.
 func (sv *Server) create(w http.ResponseWriter, r *http.Request, c *ctx) {
 	var in struct{ Title, Type string }
-	json.NewDecoder(r.Body).Decode(&in)
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil && err != io.EOF {
+		fail(w, 400, "bad JSON")
+		return
+	}
 	m := &Meta{Title: in.Title, Owner: c.login, Access: "private", Type: in.Type}
 	if m.Title == "" {
 		m.Title = "Untitled"
@@ -238,7 +272,9 @@ func (sv *Server) create(w http.ResponseWriter, r *http.Request, c *ctx) {
 	var layer string
 	if in.Type != "" {
 		t, err := sv.st.Meta(in.Type)
-		if err != nil || role(t, c.login) == 0 || t.Head == 0 {
+		// Only a type can be layered on: its files are public by design. Layering
+		// on someone's artifact would keep reading it after access was withdrawn.
+		if err != nil || t.Type != "type" || role(t, c.login) == 0 || t.Head == 0 {
 			fail(w, 400, "unknown type "+in.Type)
 			return
 		}
@@ -317,7 +353,9 @@ func (sv *Server) versions(w http.ResponseWriter, r *http.Request, c *ctx) {
 	out := []*Version{}
 	for n := c.m.Head; n > 0; n-- {
 		if v, err := sv.st.Version(c.m.ID, n); err == nil {
-			v.Files = nil
+			if v.Files = nil; c.role < 4 {
+				v.Actor = nil
+			}
 			out = append(out, v)
 		}
 	}
@@ -474,12 +512,22 @@ func (sv *Server) view(w http.ResponseWriter, r *http.Request, c *ctx) {
 	ok(w, map[string]any{"v": n, "head": c.m.Head, "caps": caps, "src": "/c/" + sv.st.Sign(c.m.ID, pin, 24*time.Hour) + "/index.html"})
 }
 
-// content serves one version's files under its token. The token is the only
-// credential; the policy confines the page to that token's files plus the
-// script and font CDNs, with no other network, no origin and no navigation.
+// content serves one version's files under its token. The token says which
+// files; the caller must still be allowed to see the artifact, so a link that
+// leaks, or outlives a withdrawn grant, opens nothing. The policy confines the
+// page to that token's files plus the script and font CDNs, with no other
+// network, no origin and no navigation. In an artifact made from a type the
+// page is an editor showing what other people wrote, so there only script
+// files run: nothing written inline in someone's content, and nothing under
+// project/, where that content lives.
 func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 	id, n, valid := sv.st.Verify(r.PathValue("token"))
-	if m, err := sv.st.Meta(id); err == nil && n == 0 {
+	m, err := sv.st.Meta(id)
+	if who := sv.who(r); !valid || err != nil || who == "" || role(m, who) == 0 {
+		http.Error(w, "not found", 404)
+		return
+	}
+	if n == 0 {
 		n = m.Head
 	}
 	files, _, err := sv.st.Files(id, n)
@@ -488,18 +536,24 @@ func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 		p = "index.html"
 	}
 	f, has := files[p]
-	if !valid || err != nil || !has {
+	if err != nil || !has {
 		http.Error(w, "not found", 404)
 		return
 	}
 	own := sv.url + "/c/" + r.PathValue("token") + "/"
 	cdn := " https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com"
-	h := w.Header()
+	h, inline, content := w.Header(), "'unsafe-inline' ", m.Type != "" && strings.HasPrefix(p, "project/")
+	if m.Type != "" {
+		inline = ""
+	}
 	h.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-downloads; default-src 'none'; "+
-		"script-src 'unsafe-inline' "+own+" "+sv.url+"/_/rt.js"+cdn+"; "+
-		"style-src 'unsafe-inline' "+own+" https://fonts.googleapis.com; font-src data: "+own+" https://fonts.gstatic.com; "+
+		"script-src "+inline+own+" "+sv.url+"/_/rt.js"+cdn+"; "+
+		"style-src 'unsafe-inline' "+own+" "+sv.url+"/_/kit.css https://fonts.googleapis.com; font-src data: "+own+" "+sv.url+"/_/hanken.woff2 https://fonts.gstatic.com; "+
 		"img-src data: blob: "+own+"; media-src data: blob: "+own+"; connect-src "+own+"; "+
 		"frame-src 'none'; form-action 'none'; webrtc 'block'; base-uri "+own+"; frame-ancestors "+sv.url)
+	if content {
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	}
 	h.Set("Access-Control-Allow-Origin", "*") // an opaque origin needs this to fetch its own files
 	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
 	h.Set("Cache-Control", "no-store")
@@ -515,7 +569,7 @@ func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 	}
 	// A page being navigated to gets its runtime before any of its own script.
 	// A page reading a file with fetch gets the bytes as stored.
-	if d := r.Header.Get("Sec-Fetch-Dest"); strings.HasPrefix(ct, "text/html") && (d == "iframe" || d == "document") {
+	if d := r.Header.Get("Sec-Fetch-Dest"); strings.HasPrefix(ct, "text/html") && (d == "iframe" || d == "document") && !content {
 		w.Write([]byte(`<!doctype html><script src="` + sv.url + `/_/rt.js"></script>`))
 	}
 	w.Write(b)
@@ -581,14 +635,57 @@ func (sv *Server) docPut(w http.ResponseWriter, r *http.Request, c *ctx) {
 	if s := r.Header.Get("If-Match"); s != "" {
 		ifv, _ = strconv.Atoi(s)
 	}
-	// Only an editor may hand a comment thread to an agent, and nobody else
-	// may change the thread while it waits to be delivered.
+	// A comment thread is a record: {anchor, msgs: [{by, text, time, agent}],
+	// resolved, agent} and nothing else. It only grows, each new message carries
+	// the login of whoever sent it, and what it points at never changes. Only an
+	// editor may hand it to an agent or delete it, and nobody else may change it
+	// while it waits to be delivered. Keys are matched exactly, so no reader can
+	// be shown a second copy of a field under another spelling.
 	check := func(old, new json.RawMessage) error {
-		var a, b struct{ Agent string }
+		if !strings.HasPrefix(p, "_comments/") {
+			return nil
+		}
+		var a, b map[string]any
 		json.Unmarshal(old, &a)
 		json.Unmarshal(new, &b)
-		if strings.HasPrefix(p, "_comments/") && (a.Agent != b.Agent || a.Agent == "requested") && c.role < 4 {
-			return fmt.Errorf("%w: only an editor sends a thread to the agent", errInvalid)
+		bad := func(why string) error { return fmt.Errorf("%w: %s", errInvalid, why) }
+		str := func(v any) string { s, _ := v.(string); return s }
+		if (new == nil || str(a["agent"]) != str(b["agent"]) || a["agent"] == "requested") && c.role < 4 {
+			return bad("only an editor sends a thread to the agent or deletes it")
+		}
+		if new == nil {
+			return nil
+		}
+		was, _ := a["msgs"].([]any)
+		now, _ := b["msgs"].([]any)
+		_, anchored := b["anchor"].(map[string]any)
+		_, settled := b["resolved"].(bool)
+		for k := range b {
+			if !slices.Contains([]string{"anchor", "msgs", "resolved", "agent"}, k) {
+				return bad("a thread is {anchor, msgs, resolved, agent}")
+			}
+		}
+		if len(now) == 0 || !(anchored || b["anchor"] == nil) || !(settled || b["resolved"] == nil) ||
+			!slices.Contains([]any{nil, "", "requested", "delivered", "failed"}, b["agent"]) {
+			return bad("a thread is {anchor, msgs, resolved, agent}")
+		}
+		if len(now) < len(was) || (old != nil && !reflect.DeepEqual(a["anchor"], b["anchor"])) {
+			return bad("a thread only grows")
+		}
+		for i, x := range now {
+			m, _ := x.(map[string]any)
+			for k, v := range m {
+				if _, flag := v.(bool); !(k == "agent" && flag) && !(k != "agent" && slices.Contains([]string{"by", "text", "time"}, k) && str(v) != "") {
+					return bad("a message is {by, text, time, agent}")
+				}
+			}
+			if i < len(was) {
+				if w, _ := was[i].(map[string]any); m["by"] != w["by"] || m["text"] != w["text"] || (m["agent"] == true) != (w["agent"] == true) {
+					return bad("a message cannot be changed once sent")
+				}
+			} else if m["by"] != c.login || str(m["text"]) == "" {
+				return bad("a message is signed with your own login")
+			}
 		}
 		return nil
 	}
@@ -605,6 +702,13 @@ func (sv *Server) docPut(w http.ResponseWriter, r *http.Request, c *ctx) {
 
 // ---- events
 
+func sameJSON(a, b any) bool {
+	var x, y any
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return json.Unmarshal(ja, &x) == nil && json.Unmarshal(jb, &y) == nil && reflect.DeepEqual(x, y)
+}
+
 // events streams the log as server-sent events from a cursor (since, or
 // Last-Event-ID on reconnect). A caller sees only what it could read directly.
 func (sv *Server) events(w http.ResponseWriter, r *http.Request, c *ctx) {
@@ -615,7 +719,9 @@ func (sv *Server) events(w http.ResponseWriter, r *http.Request, c *ctx) {
 		}
 	}
 	only, here := r.URL.Query().Get("a"), ""
-	if m, err := sv.st.Meta(only); err == nil && role(m, c.login) > 0 && r.URL.Query().Has("here") {
+	// Presence is something a request changes, so it is only taken from this
+	// site's own pages: another site can make a browser send this GET.
+	if m, err := sv.st.Meta(only); err == nil && role(m, c.login) > 0 && r.URL.Query().Has("here") && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
 		here = only + "/" + c.login
 	}
 	backlog, ch := sv.st.Subscribe(since, here)
@@ -623,21 +729,29 @@ func (sv *Server) events(w http.ResponseWriter, r *http.Request, c *ctx) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	fl := w.(http.Flusher)
-	send := func(e Event) {
+	send := func(e Event, replay bool) {
 		if only != "" && e.A != only {
 			return
 		}
+		m := e.Was // a deletion is judged by who could see the artifact when it went
 		if e.Type != "delete" {
-			m, err := sv.st.Meta(e.A)
-			if err != nil || role(m, c.login) == 0 {
+			m, _ = sv.st.Meta(e.A)
+		}
+		if m == nil || role(m, c.login) == 0 {
+			return
+		}
+		if d, isDoc := e.Data.(map[string]any); isDoc && e.Type == "doc" {
+			p := fmt.Sprint(d["path"])
+			if rd, _ := docRule(p, c.login); role(m, c.login) < rd {
 				return
 			}
-			if d, isDoc := e.Data.(map[string]any); isDoc && e.Type == "doc" {
-				if rd, _ := docRule(fmt.Sprint(d["path"]), c.login); role(m, c.login) < rd {
-					return
-				}
+			// A replay tells a returning client where each document stands now.
+			// What a document used to say, or said before it was deleted, is gone.
+			if cur, err := sv.st.GetDoc(e.A, p); replay && !(err != nil && d["deleted"] == true) && !(err == nil && fmt.Sprint(d["v"]) == fmt.Sprint(cur.V) && sameJSON(d["data"], cur.Data)) {
+				return
 			}
 		}
+		e.Was = nil
 		b, _ := json.Marshal(e)
 		if e.Seq > 0 { // presence has no place in the log, so it must not move the cursor
 			fmt.Fprintf(w, "id: %d\n", e.Seq)
@@ -646,7 +760,7 @@ func (sv *Server) events(w http.ResponseWriter, r *http.Request, c *ctx) {
 	}
 	fmt.Fprint(w, ": ready\n\n")
 	for _, e := range backlog {
-		send(e)
+		send(e, true)
 	}
 	fl.Flush()
 	tick := time.NewTicker(25 * time.Second)
@@ -657,7 +771,7 @@ func (sv *Server) events(w http.ResponseWriter, r *http.Request, c *ctx) {
 			if !open {
 				return
 			}
-			send(e)
+			send(e, false)
 		case <-tick.C:
 			fmt.Fprint(w, ": ping\n\n")
 		case <-r.Context().Done():
@@ -726,5 +840,5 @@ func serve(dir, addr, url, dev string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "easel: serving %s on %s (data in %s)\n", sv.url, addr, dir)
-	return (&http.Server{Addr: addr, Handler: sv.Handler(), ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
+	return (&http.Server{Addr: addr, Handler: sv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe()
 }
