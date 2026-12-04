@@ -871,6 +871,20 @@ await test('whiteboard: shapes are documents; drawn by an agent, moved by a pers
   await p.close()
 })
 
+await test('on a phone the bars are one row: the title, with a menu at each end', async () => {
+  const id = idOf(easel(['publish', file('narrow.html', '<title>A title much too long to fit on the bar of a phone</title><p>Hi</p>')]))
+  const p = await browser.open(`${url}/a/${id}`)
+  await p.resize(390, 664)
+  await p.waitFor(`document.querySelector('.top')?.offsetHeight === 44 && document.documentElement.scrollWidth === 390`)
+  const shown = `document.querySelector('.tools').offsetHeight > 0`
+  assert.equal(await p.eval(shown), false)
+  await p.eval(`document.querySelector('.more').click()`)
+  await p.waitFor(shown)
+  await p.eval(`[...document.querySelectorAll('.tools button')].find(b => b.textContent.trim() === 'Comments').click()`)
+  await p.waitFor(`!(${shown}) && !document.querySelector('.rail').hidden`)
+  await p.close()
+})
+
 await test('a link out of a page is offered to the viewer, not followed', async () => {
   const id = idOf(easel(['publish', file('links.html', '<title>Links</title><a id="x" href="https://example.com/docs?q=1">Docs</a>')]))
   const p = await browser.open(`${url}/a/${id}`)

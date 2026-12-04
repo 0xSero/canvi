@@ -60,6 +60,10 @@ paint()
 const toggle = () => $('button', { className: 'quiet icon toggle', title: 'Sidebar', onclick: () => ((shut = !shut), phone() || keep('side', shut ? '0' : '1'), paint()),
   innerHTML: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M6 3v10"/></svg>' })
 addEventListener('click', e => document.querySelectorAll('details.pop[open]').forEach(d => d.contains(e.target) || (d.open = false)))
+// The viewer's menu, where the bar is too narrow to show its buttons: anything but choosing a version closes it.
+const closeMenu = () => document.querySelector('.top.open')?.classList.remove('open')
+addEventListener('click', e => e.target.closest('.more, .tools select') || closeMenu())
+addEventListener('blur', () => document.activeElement?.matches?.('.frame') && closeMenu())
 
 function backdrop(open) {
   const pic = keep('pic') ?? 'clouds', own = keep('own')
@@ -225,8 +229,10 @@ async function viewer(id) {
     title.blur()
     drawSide(id)
   } })
-  const tools = $('span', { className: 'tools' }), rail = $('aside', { className: 'rail' })
-  fill(main, $('header', { className: 'top' }, toggle(), title, tools), $('div', { className: 'stage' }, frame, rail))
+  const tools = $('span', { className: 'tools' }), note = $('span'), rail = $('aside', { className: 'rail' })
+  const more = $('button', { className: 'quiet icon more', title: 'Menu', onclick: () => more.parentNode.classList.toggle('open'),
+    innerHTML: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>' })
+  fill(main, $('header', { className: 'top' }, toggle(), title, tools, more, note), $('div', { className: 'stage' }, frame, rail))
 
   const load = async v => {
     view = await api('GET', `/a/${id}/view` + (v ? '?v=' + v : ''))
@@ -306,8 +312,9 @@ async function viewer(id) {
       here.map(l => $('span', { className: 'who', title: l + ' is here', textContent: l[0].toUpperCase() })),
       last && $('span', { className: 'dim', textContent: 'last published from ' + last }),
       $('button', { className: railOpen ? 'on' : '', textContent: `Comments ${threads.filter(t => !t.data.resolved).length || ''}`, onclick: () => ((railOpen = !railOpen), drawBar(), drawRail()) }),
-      a.role === 'owner' && $('button', { className: 'go', textContent: 'Share', onclick: share }),
-      // A page cannot open links itself. The viewer sees where one leads, then decides.
+      a.role === 'owner' && $('button', { className: 'go', textContent: 'Share', onclick: share }))
+    // A page cannot open links itself. The viewer sees where one leads, then decides.
+    fill(note,
       link && $('div', { className: 'linkbar' }, $('span', { className: 'dim', textContent: 'This page links to' }),
         $('a', { href: link, target: '_blank', rel: 'noopener noreferrer', textContent: link, onclick: () => setTimeout(() => ((link = ''), drawBar())) }),
         $('button', { textContent: 'Dismiss', onclick: () => ((link = ''), drawBar()) })))
