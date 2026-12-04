@@ -44,6 +44,7 @@ var (
 	errConflict = errors.New("conflict")
 	errInvalid  = errors.New("invalid")
 	segRe       = regexp.MustCompile(`^[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+ -]{0,199}$`)
+	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$`) // a host or thread name: never an option, never two words
 )
 
 type File struct {
@@ -62,10 +63,12 @@ type Version struct {
 	Files map[string]File   `json:"files"`
 }
 
-// Sub routes "send to agent" back to the agent session that published.
+// Sub routes "send to agent" back to the agent session that published. By is
+// who published: a machine only delivers to threads its own person named.
 type Sub struct {
 	Host   string `json:"host"`
 	Thread string `json:"thread"`
+	By     string `json:"by"`
 }
 
 type Meta struct {
@@ -96,6 +99,7 @@ type Event struct {
 	Type string    `json:"type"` // version, doc, meta, delete
 	By   string    `json:"by"`
 	Data any       `json:"data,omitempty"`
+	Was  *Meta     `json:"was,omitempty"` // on a delete: the artifact as it was, to decide who may hear of it; never sent
 }
 
 type Store struct {
@@ -275,10 +279,11 @@ func (s *Store) Update(id, by string, fn func(*Meta)) (*Meta, error) {
 func (s *Store) Delete(id, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.Meta(id); err != nil {
+	m, err := s.Meta(id)
+	if err != nil {
 		return err
 	}
-	s.emit(Event{A: id, Type: "delete", By: by})
+	s.emit(Event{A: id, Type: "delete", By: by, Was: m})
 	return os.RemoveAll(s.adir(id))
 }
 
@@ -378,11 +383,11 @@ func (s *Store) Commit(id string, c Commit) (*Version, error) {
 	if h, t := c.Actor["host"], c.Actor["thread"]; h != "" && t != "" {
 		subs := []Sub{} // the latest publisher goes last: that is who comments are sent to
 		for _, x := range m.Subs {
-			if x != (Sub{h, t}) {
+			if x != (Sub{h, t, c.By}) {
 				subs = append(subs, x)
 			}
 		}
-		m.Subs = append(subs, Sub{h, t})
+		m.Subs = append(subs, Sub{h, t, c.By})
 	}
 	return v, s.saveMeta(m, "version", c.By)
 }

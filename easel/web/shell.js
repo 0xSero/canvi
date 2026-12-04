@@ -11,6 +11,17 @@ const $ = (tag, props = {}, ...kids) => {
   return el
 }
 
+// A preview is looked at, never typed into, and nothing a person does can put
+// the keyboard in one. A preview that takes it is switched off on the spot.
+let typing
+addEventListener('focusin', e => (typing = e.target))
+const guard = () => {
+  const f = document.activeElement
+  if (f?.matches?.('.thumb iframe')) f.remove(), typing?.isConnected && typing.focus()
+}
+addEventListener('blur', guard)
+setInterval(guard, 250)
+
 async function api(method, path, body) {
   const res = await fetch('/api' + path, {
     method, headers: { 'X-Easel': '1', ...(body && { 'Content-Type': 'application/json' }) },
@@ -22,14 +33,81 @@ async function api(method, path, body) {
 }
 
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat(2).filter(k => k != null && k !== false))
-const app = document.getElementById('app')
 const ago = t => {
   const s = (Date.now() - new Date(t)) / 1000
   return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'
 }
-const logo = () => $('a', { className: 'logo', href: '/', onclick: nav }, $('i'), 'Easel')
 const kind = a => a.type || 'page'
+const side = $('aside', { className: 'side' }), main = $('div', { className: 'main' })
+fill(document.getElementById('app'), side, main)
 let me, stop = () => {}
+
+// ---- the look, remembered by this browser: the sidebar and the picture across the top of the list
+
+const keep = (k, v) => { try { return v === undefined ? localStorage.getItem('easel.' + k) : localStorage.setItem('easel.' + k, v) } catch {} }
+const PICS = { clouds: '/_/clouds.webp', fresco: '/_/fresco.webp' }
+const phone = () => innerWidth <= 720
+let shut = phone() || keep('side') === '0'
+matchMedia('(max-width: 720px)').addEventListener('change', e => e.matches && ((shut = true), paint()))
+function paint() {
+  const pic = keep('pic') ?? 'clouds', url = pic === 'own' ? keep('own') : PICS[pic]
+  document.documentElement.style.setProperty('--pic', url ? `url("${url}")` : 'none')
+  document.documentElement.dataset.pic = url ? pic : 'none'
+  document.documentElement.dataset.tone = keep('tone') || 'gray'
+  side.parentNode.classList.toggle('shut', shut)
+}
+paint()
+const toggle = () => $('button', { className: 'quiet icon toggle', title: 'Sidebar', onclick: () => ((shut = !shut), phone() || keep('side', shut ? '0' : '1'), paint()),
+  innerHTML: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M6 3v10"/></svg>' })
+addEventListener('click', e => document.querySelectorAll('details.pop[open]').forEach(d => d.contains(e.target) || (d.open = false)))
+
+function backdrop(open) {
+  const pic = keep('pic') ?? 'clouds', own = keep('own')
+  const tile = (key, label, url) => $('button', { className: 'tile' + (pic === key ? ' on' : ''), title: label, style: url && `background-image: url("${url}")`, textContent: url ? '' : label, onclick: e => {
+    keep('pic', key)
+    paint()
+    for (const t of e.currentTarget.parentNode.children) t.classList.toggle('on', t === e.currentTarget)
+  } })
+  // An own picture is scaled down and kept in this browser; it is never uploaded.
+  const file = $('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    const img = await createImageBitmap(file.files[0]), k = Math.min(1, 1920 / img.width)
+    const c = Object.assign(document.createElement('canvas'), { width: img.width * k, height: img.height * k })
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    keep('own', c.toDataURL('image/jpeg', .82))
+    keep('pic', 'own')
+    paint()
+    el.replaceWith(backdrop(true))
+  } })
+  const el = $('details', { className: 'pop up', open },
+    $('summary', { textContent: 'Cover' }),
+    $('div', { className: 'sheet' },
+      $('div', { className: 'tiles' }, tile('none', 'None'), tile('clouds', 'Clouds', PICS.clouds), tile('fresco', 'Fresco', PICS.fresco), own && tile('own', 'Your picture', own),
+        $('button', { className: 'tile', title: 'Use a picture of your own', textContent: 'Add', onclick: () => file.click() }), file),
+      $('label', { className: 'check' }, $('input', { type: 'checkbox', checked: (keep('tone') || 'gray') === 'gray', onchange: e => (keep('tone', e.target.checked ? 'gray' : 'color'), paint()) }), 'Black and white')))
+  return el
+}
+
+// The sidebar: make something, filter the list, jump to what changed last.
+async function drawSide(current) {
+  const all = (await api('GET', '/a')).sort((x, y) => (x.updated < y.updated ? 1 : -1))
+  const types = all.filter(a => a.type === 'type').sort((x, y) => (x.id < y.id ? -1 : 1)), list = all.filter(a => a.type !== 'type')
+  const filter = current ? null : new URLSearchParams(location.search).get('type') || ''
+  const name = $('input', { placeholder: 'Name' })
+  const link = (href, on, text, count) => $('a', { href, className: on ? 'on' : '', onclick: nav }, $('span', { textContent: text }), count != null && $('span', { className: 'dim', textContent: count }))
+  const filters = [['', 'All', list.length], ['page', 'Pages', list.filter(a => !a.type).length], ...types.map(t => [t.id, t.title, list.filter(a => a.type === t.id).length])]
+  fill(side,
+    $('div', { className: 'brand' }, $('a', { className: 'logo', href: '/', onclick: nav }, $('i'), 'Easel'), toggle()),
+    $('details', { className: 'pop' }, $('summary', { className: 'go', textContent: 'New' }),
+      $('div', { className: 'sheet' }, name, $('div', { className: 'menu' }, types.map(t => $('button', { textContent: t.title, onclick: async () =>
+        go('/a/' + (await api('POST', '/a', { title: name.value.trim() || 'Untitled ' + t.title.toLowerCase(), type: t.id })).artifact.id) }))))),
+    $('div', { className: 'scroll' },
+      $('nav', { className: 'menu' }, filters.map(([f, text, n]) => link(f ? '/?type=' + f : '/', f === filter, text, n))),
+      list.length > 0 && $('div', { className: 'label', textContent: 'Recent' }),
+      $('nav', { className: 'menu' }, list.slice(0, 8).map(a => link('/a/' + a.id, a.id === current, a.title)))),
+    backdrop(),
+    $('div', { className: 'me dim', textContent: me.login, title: 'Signed in through Tailscale' }))
+  return { list, label: filters.find(f => f[0] === filter)?.[1] || filter, filter }
+}
 
 function nav(e) {
   e.preventDefault()
@@ -43,114 +121,59 @@ async function route() {
   stop()
   stop = () => {}
   me ??= await api('GET', '/me')
+  if (phone()) (shut = true), paint() // on a phone the sidebar lies over the page, so every move closes it
   const m = location.pathname.match(/^\/a\/([^/]+)/)
   try {
-    await (m ? viewer(m[1]) : gallery())
+    const all = await drawSide(m?.[1])
+    await (m ? viewer(m[1]) : gallery(all))
   } catch (e) {
-    fill(app, $('header', { className: 'top' }, logo()), $('p', { className: 'empty', textContent: e.status === 404 ? 'Nothing here, or it is not shared with you.' : e.message }))
+    fill(main, $('main', { className: 'list' }, $('header', {}, toggle()), $('p', { className: 'empty', textContent: e.status === 404 ? 'Nothing here, or it is not shared with you.' : e.message })))
   }
 }
 addEventListener('popstate', route)
 route()
 
-// ---- gallery
+// ---- the bridge between a page and the API
+// A page may only use what its version declared, only on its own artifact, and
+// the server still checks the viewer's role on every call. A page names paths;
+// they go into API URLs, so every segment must be a plain name ("..", "?", "#"
+// and "%" would address something else).
 
-async function gallery() {
-  document.title = 'Easel'
-  const all = await api('GET', '/a')
-  const types = all.filter(a => a.type === 'type'), list = all.filter(a => a.type !== 'type')
-  let filter = ''
-  const create = async t => {
-    const title = prompt(`Name the new ${t.title.toLowerCase()}`)
-    if (title) go('/a/' + (await api('POST', '/a', { title, type: t.id })).artifact.id)
-  }
-  const draw = () => fill(app, 
-    $('header', { className: 'top' }, logo(), $('span', { className: 'grow' }), $('span', { className: 'dim', textContent: me.login }),
-      $('select', { className: 'btn primary', title: 'Create', onchange: e => { const t = types.find(t => t.id === e.target.value); e.target.value = ''; if (t) create(t) } },
-        $('option', { value: '', textContent: 'New…' }), types.map(t => $('option', { value: t.id, textContent: t.title })))),
-    $('nav', { className: 'chips' }, ['', 'page', ...types.map(t => t.id)].map(f =>
-      $('button', { className: 'chip' + (f === filter ? ' on' : ''), textContent: f || 'All', onclick: () => ((filter = f), draw()) }))),
-    $('main', { className: 'grid' }, list.filter(a => !filter || kind(a) === filter).map(a =>
-      $('a', { className: 'card', href: '/a/' + a.id, onclick: nav },
-        $('b', { textContent: a.title }),
-        $('span', { className: 'dim', textContent: `${kind(a)} · v${a.head} · ${ago(a.updated)}` }),
-        $('span', { className: 'dim', textContent: a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner })))),
-    !list.length && $('p', { className: 'empty', textContent: 'No artifacts yet. An agent publishes one with: easel publish page.html' }))
-  draw()
+const at = (id, kind, p) => {
+  if (typeof p !== 'string' || !p.split('/').every(s => /^[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+ -]*$/.test(s))) throw { status: 400, message: 'bad path' }
+  return `/a/${id}/${kind}/${p}`
 }
-
-// ---- viewer
-
-async function viewer(id) {
-  let a = await api('GET', '/a/' + id)
-  let view, versions = [], threads = [], seen = 0, live = false, railOpen = false, anchor = '', here = [], link = ''
-  const own = new Set() // versions this page wrote without asking for a reload
-  const canEdit = () => a.role === 'edit' || a.role === 'owner'
-  const frame = $('iframe', { className: 'frame', sandbox: 'allow-scripts allow-forms allow-modals allow-downloads', allow: 'fullscreen', title: a.title })
-  const bar = $('header', { className: 'top' }), rail = $('aside', { className: 'rail' })
-  fill(app, bar, $('div', { className: 'stage' }, frame, rail))
-
-  const load = async v => {
-    view = await api('GET', `/a/${id}/view` + (v ? '?v=' + v : ''))
-    seen = view.v
-    live = false
-    frame.src = view.src
-    versions = await api('GET', `/a/${id}/v`)
-    drawBar()
-  }
-  const loadThreads = async () => {
-    threads = (await api('GET', `/a/${id}/d/_comments/`)).sort((x, y) => x.data.resolved - y.data.resolved || (x.time < y.time ? 1 : -1))
-    drawBar()
-    drawRail()
-  }
-  const post = msg => frame.contentWindow?.postMessage(msg, '*')
-
-  // The bridge. A page may only use what its version declared, only on this
-  // artifact, and the server still checks the viewer's role on every call.
-  // A page names paths; they go into API URLs, so every segment must be a
-  // plain name ("..", "?", "#" and "%" would address something else).
-  const at = (kind, p) => {
-    if (typeof p !== 'string' || !p.split('/').every(s => /^[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+ -]*$/.test(s))) throw { status: 400, message: 'bad path' }
-    return `/a/${id}/${kind}/${p}`
-  }
-  const bridge = {
-    sys: { caps: () => view.caps || [] },
-    db: {
-      get: p => api('GET', at('d', p)).catch(e => (e.status === 404 ? { id: p.split('/').pop(), v: 0 } : Promise.reject(e))),
-      list: p => api('GET', at('d', p) + '/'),
-      set: (p, data) => api('PUT', at('d', p), data),
-      update: (p, data) => api('PATCH', at('d', p), data),
-      delete: p => api('DELETE', at('d', p)),
+// What any framed page may do: read. Writing is refused until the viewer adds it.
+const refuse = async () => { throw { status: 403, message: 'this view is read-only' } }
+const reads = (id, view, role) => ({
+  sys: { caps: () => view().caps || [] },
+  db: {
+    get: p => api('GET', at(id, 'd', p)).catch(e => (e.status === 404 ? { id: p.split('/').pop(), v: 0 } : Promise.reject(e))),
+    list: p => api('GET', at(id, 'd', p) + '/'),
+    set: refuse, update: refuse, delete: refuse,
+  },
+  artifact: {
+    read: async p => {
+      const r = await fetch('/api' + at(id, 'f', p))
+      if (!r.ok) throw { status: r.status, message: 'no such file' }
+      return r.text()
     },
-    artifact: {
-      write: async (files, opt = {}) => {
-        const r = await api('POST', `/a/${id}/v?base=${opt.base ?? seen}`, { files })
-        seen = r.version.n
-        if (!opt.reload) own.add(seen)
-        return { version: seen, files: r.version.files }
-      },
-      read: async p => {
-        const r = await fetch('/api' + at('f', p))
-        if (!r.ok) throw { status: r.status, message: 'no such file' }
-        return r.text()
-      },
-      info: async () => ((a = await api('GET', '/a/' + id)), { id, title: a.title, version: a.head, role: a.role, type: a.type || 'page', files: a.files || {} }),
-      live: () => void (live = true),
+    info: async () => {
+      const a = await api('GET', '/a/' + id)
+      return { id, title: a.title, version: a.head, role: role(), type: a.type || 'page', files: a.files || {} }
     },
-    user: { me: () => ({ id: me.login, name: me.login.split('@')[0], email: me.login, role: a.role, isOwner: a.role === 'owner', canEdit: canEdit() }) },
-  }
-  const codes = { 409: 'conflict', 403: 'not_writer', 404: 'not_found', 400: 'invalid_content' }
+    write: refuse, live: () => {},
+  },
+  user: { me: () => ({ id: me.login, name: me.login.split('@')[0], email: me.login, role: role(), isOwner: role() === 'owner', canEdit: role() === 'edit' || role() === 'owner' }) },
+})
+const codes = { 409: 'conflict', 403: 'not_writer', 404: 'not_found', 400: 'invalid_content' }
+// Answers the calls of the page in `frame`; anything else it says goes to `other`.
+function serve(frame, bridge, other = () => {}) {
   const onMessage = async e => {
     const m = e.data
     if (e.source !== frame.contentWindow || !m) return
-    if (m.easel === 'open' && /^(https?|mailto):/.test(m.url)) return (link = String(m.url).slice(0, 2000)), drawBar()
-    if (m.easel === 'picked') {
-      anchor = m.text
-      railOpen = true
-      drawRail()
-    }
-    if (m.easel !== 'call') return
-    const reply = r => post({ easel: 'reply', id: m.id, ...r })
+    if (m.easel !== 'call') return other(m)
+    const reply = r => frame.contentWindow?.postMessage({ easel: 'reply', id: m.id, ...r }, '*')
     const fn = bridge[m.cap]?.[m.method]
     if (!fn || (m.cap !== 'sys' && !bridge.sys.caps().includes(m.cap))) return reply({ error: { code: 'not_declared', message: `this page did not declare ${m.cap}` } })
     if (m.cap === 'db' && !/^[A-Za-z0-9]/.test(String(m.args?.[0]))) return reply({ error: { code: 'read_only_path', message: 'pages cannot touch system collections' } })
@@ -161,6 +184,89 @@ async function viewer(id) {
     }
   }
   addEventListener('message', onMessage)
+  return () => removeEventListener('message', onMessage)
+}
+
+// ---- gallery
+
+function gallery({ list, label, filter }) {
+  document.title = 'Easel'
+  const shown = list.filter(a => !filter || kind(a) === filter), stops = []
+  // Each item is shown as itself: its page, small, alive, and unable to change anything.
+  const preview = a => {
+    let view = {}
+    const frame = $('iframe', { sandbox: 'allow-scripts', loading: 'lazy', tabIndex: -1, 'aria-hidden': 'true', onload: () => frame.src && frame.classList.add('in') })
+    stops.push(serve(frame, reads(a.id, () => view, () => 'view')))
+    api('GET', `/a/${a.id}/view`).then(v => ((view = v), (frame.src = v.src + '?preview'))).catch(() => {})
+    return $('div', { className: 'thumb' }, frame)
+  }
+  stop = () => stops.forEach(f => f())
+  fill(main, $('main', { className: 'list' },
+    $('div', { className: 'cover' }),
+    $('header', {}, toggle(), $('h1', { textContent: label }), $('span', { className: 'dim', textContent: shown.length || '' })),
+    $('div', { className: 'items' }, shown.map(a => $('a', { className: 'item', href: '/a/' + a.id, onclick: nav },
+      preview(a),
+      $('b', { textContent: a.title }),
+      $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner}` })))),
+    !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: easel publish page.html' })))
+}
+
+// ---- viewer
+
+async function viewer(id) {
+  let a = await api('GET', '/a/' + id)
+  let view, versions = [], threads = [], seen = 0, live = false, railOpen = false, anchor = '', here = [], link = ''
+  const own = new Set() // versions this page wrote without asking for a reload
+  const canEdit = () => a.role === 'edit' || a.role === 'owner'
+  const frame = $('iframe', { className: 'frame', sandbox: 'allow-scripts allow-forms allow-modals allow-downloads', allow: 'fullscreen', title: a.title })
+  // The title is built once so that a redraw of the bar never interrupts typing in it.
+  const title = $('input', { className: 'title', 'aria-label': 'Title', onchange: async () => {
+    if (title.value.trim()) await api('PATCH', '/a/' + id, { title: title.value.trim() })
+    title.blur()
+    drawSide(id)
+  } })
+  const tools = $('span', { className: 'tools' }), rail = $('aside', { className: 'rail' })
+  fill(main, $('header', { className: 'top' }, toggle(), title, tools), $('div', { className: 'stage' }, frame, rail))
+
+  const load = async v => {
+    view = await api('GET', `/a/${id}/view` + (v ? '?v=' + v : ''))
+    seen = view.v
+    live = false
+    frame.src = view.src
+    versions = await api('GET', `/a/${id}/v`)
+    drawBar()
+  }
+  const loadThreads = async () => {
+    threads = (await api('GET', `/a/${id}/d/_comments/`)).filter(x => Array.isArray(x.data?.msgs)).sort((x, y) => x.data.resolved - y.data.resolved || (x.time < y.time ? 1 : -1))
+    drawBar()
+    drawRail()
+  }
+  const post = msg => frame.contentWindow?.postMessage(msg, '*')
+
+  // In the viewer the page may also write, as far as the viewer's own role allows.
+  const bridge = reads(id, () => view, () => a.role)
+  Object.assign(bridge.db, {
+    set: (p, data) => api('PUT', at(id, 'd', p), data),
+    update: (p, data) => api('PATCH', at(id, 'd', p), data),
+    delete: p => api('DELETE', at(id, 'd', p)),
+  })
+  Object.assign(bridge.artifact, {
+    write: async (files, opt = {}) => {
+      const r = await api('POST', `/a/${id}/v?base=${opt.base ?? seen}`, { files })
+      seen = r.version.n
+      if (!opt.reload) own.add(seen)
+      return { version: seen, files: r.version.files }
+    },
+    live: () => void (live = true),
+  })
+  const unserve = serve(frame, bridge, m => {
+    if (m.easel === 'open' && /^(https?|mailto):/.test(m.url)) return (link = String(m.url).slice(0, 2000)), drawBar()
+    if (m.easel === 'picked') {
+      anchor = m.text
+      railOpen = true
+      drawRail()
+    }
+  })
 
   const events = new EventSource(`/api/events?a=${id}&here`)
   events.onmessage = async e => {
@@ -180,33 +286,31 @@ async function viewer(id) {
   }
   stop = () => {
     events.close()
-    removeEventListener('message', onMessage)
+    unserve()
   }
 
   function drawBar() {
+    if (!view) return // an event can arrive before the first load has finished
     const old = view.v !== a.head
     document.title = a.title + ' · Easel'
     const last = versions[0]?.actor?.host
-    fill(bar, logo(),
-      $('button', { className: 'title', textContent: a.title, title: canEdit() ? 'Rename' : '', disabled: !canEdit(), onclick: async () => {
-        const title = prompt('Title', a.title)
-        if (title) await api('PATCH', '/a/' + id, { title })
-      } }),
-      $('select', { className: 'btn', title: 'Versions', onchange: e => load(+e.target.value === a.head ? 0 : +e.target.value) },
+    if (document.activeElement !== title) Object.assign(title, { value: a.title, size: Math.max(4, a.title.length), readOnly: !canEdit() })
+    fill(tools,
+      $('select', { title: 'Versions', onchange: e => load(+e.target.value === a.head ? 0 : +e.target.value) },
         versions.map(v => $('option', { value: v.n, selected: v.n === view.v, textContent: `v${v.n} · ${ago(v.time)} · ${v.actor?.host || v.by}${v.msg ? ' · ' + v.msg : ''}` }))),
-      old && canEdit() && $('button', { className: 'btn', textContent: 'Restore this version', onclick: async () => {
+      old && canEdit() && $('button', { textContent: 'Restore this version', onclick: async () => {
         await api('POST', `/a/${id}/v?base=${a.head}&from=${view.v}&msg=${encodeURIComponent('Restored v' + view.v)}`)
         load()
       } }),
       $('span', { className: 'grow' }),
       here.map(l => $('span', { className: 'who', title: l + ' is here', textContent: l[0].toUpperCase() })),
       last && $('span', { className: 'dim', textContent: 'last published from ' + last }),
-      $('button', { className: 'btn' + (railOpen ? ' on' : ''), textContent: `Comments ${threads.filter(t => !t.data.resolved).length || ''}`, onclick: () => ((railOpen = !railOpen), drawBar(), drawRail()) }),
-      a.role === 'owner' && $('button', { className: 'btn primary', textContent: 'Share', onclick: share }),
+      $('button', { className: railOpen ? 'on' : '', textContent: `Comments ${threads.filter(t => !t.data.resolved).length || ''}`, onclick: () => ((railOpen = !railOpen), drawBar(), drawRail()) }),
+      a.role === 'owner' && $('button', { className: 'go', textContent: 'Share', onclick: share }),
       // A page cannot open links itself. The viewer sees where one leads, then decides.
       link && $('div', { className: 'linkbar' }, $('span', { className: 'dim', textContent: 'This page links to' }),
         $('a', { href: link, target: '_blank', rel: 'noopener noreferrer', textContent: link, onclick: () => setTimeout(() => ((link = ''), drawBar())) }),
-        $('button', { className: 'btn', textContent: 'Dismiss', onclick: () => ((link = ''), drawBar()) })))
+        $('button', { textContent: 'Dismiss', onclick: () => ((link = ''), drawBar()) })))
   }
 
   // ---- comments: documents in the _comments collection
@@ -221,9 +325,9 @@ async function viewer(id) {
         anchor && $('blockquote', { textContent: anchor }),
         box,
         $('div', { className: 'row' },
-          $('button', { className: 'btn', textContent: anchor ? 'Pick again' : 'Point at something', onclick: () => post({ easel: 'pick' }) }),
+          $('button', { textContent: anchor ? 'Pick again' : 'Point at something', onclick: () => post({ easel: 'pick' }) }),
           $('span', { className: 'grow' }),
-          $('button', { className: 'btn primary', textContent: 'Comment', onclick: async () => {
+          $('button', { className: 'go', textContent: 'Comment', onclick: async () => {
             if (!box.value.trim()) return
             const tid = Math.random().toString(36).slice(2, 12)
             await save({ id: tid }, { anchor: anchor ? { text: anchor } : undefined, msgs: [say(box.value.trim())], resolved: false })
@@ -231,17 +335,17 @@ async function viewer(id) {
           } }))),
       threads.map(t => {
         const d = t.data, reply = $('input', { placeholder: 'Reply…' })
-        const state = { requested: 'Waiting for the agent’s machine', delivered: 'Sent to the agent' }[d.agent]
+        const state = { requested: 'Waiting for the agent’s machine', delivered: 'Sent to the agent', failed: 'The agent’s machine could not deliver this. Send it again.' }[d.agent]
         return $('div', { className: 'thread' + (d.resolved ? ' done' : '') },
           d.anchor?.text && $('blockquote', { textContent: d.anchor.text, title: 'Show in page', onclick: () => post({ easel: 'show', text: d.anchor.text }) }),
-          d.msgs.map(m => $('p', {}, $('b', { textContent: (m.agent ? 'Agent via ' : '') + m.by.split('@')[0] + ' ' }), m.text)),
+          d.msgs.map(m => $('p', {}, $('b', { textContent: (m.agent ? 'Agent via ' : '') + String(m.by).split('@')[0] + ' ' }), String(m.text))),
           state && $('span', { className: 'dim', textContent: state }),
           !d.resolved && $('div', { className: 'row' }, reply,
-            $('button', { className: 'btn', textContent: 'Reply', onclick: () => reply.value.trim() && save(t, { ...d, msgs: [...d.msgs, say(reply.value.trim())] }) })),
+            $('button', { textContent: 'Reply', onclick: () => reply.value.trim() && save(t, { ...d, msgs: [...d.msgs, say(reply.value.trim())] }) })),
           $('div', { className: 'row' },
-            $('button', { className: 'btn', textContent: d.resolved ? 'Reopen' : 'Resolve', onclick: () => save(t, { ...d, resolved: !d.resolved }) }),
+            $('button', { textContent: d.resolved ? 'Reopen' : 'Resolve', onclick: () => save(t, { ...d, resolved: !d.resolved }) }),
             $('span', { className: 'grow' }),
-            !d.resolved && canEdit() && $('button', { className: 'btn primary', textContent: 'Send to agent', disabled: !a.subs?.length, title: a.subs?.length ? '' : 'No agent session has published this artifact', onclick: () => save(t, { ...d, agent: 'requested' }) })))
+            !d.resolved && canEdit() && $('button', { className: 'go', textContent: 'Send to agent', disabled: !a.subs?.at(-1)?.by, title: a.subs?.at(-1)?.by ? '' : 'No agent session has published this artifact', onclick: () => save(t, { ...d, agent: 'requested' }) })))
       }))
   }
 
@@ -249,22 +353,22 @@ async function viewer(id) {
   function share() {
     const dlg = $('dialog', { className: 'dialog' })
     const patch = async body => ((a = await api('PATCH', '/a/' + id, body)), draw())
-    const roles = (value, onchange) => $('select', { className: 'btn', onchange }, ['view', 'comment', 'interact', 'edit'].map(r => $('option', { value: r, textContent: r, selected: r === value })))
+    const roles = (value, onchange) => $('select', { onchange }, ['view', 'comment', 'interact', 'edit'].map(r => $('option', { value: r, textContent: r, selected: r === value })))
     const draw = () => {
       const who = $('input', { placeholder: 'tailnet login (email)' }), as = roles('view')
       fill(dlg, 
         $('h3', { textContent: `Share “${a.title}”` }),
         $('label', { className: 'row' }, 'Everyone on the tailnet', $('span', { className: 'grow' }),
-          $('select', { className: 'btn', onchange: e => patch({ access: e.target.value }) },
+          $('select', { onchange: e => patch({ access: e.target.value }) },
             $('option', { value: 'private', textContent: 'no access', selected: a.access === 'private' }),
             $('option', { value: 'tailnet', textContent: 'can view', selected: a.access === 'tailnet' }))),
         $('div', { className: 'row' }, $('span', { textContent: a.owner }), $('span', { className: 'grow' }), $('span', { className: 'dim', textContent: 'owner' })),
         Object.entries(a.grants || {}).map(([login, r]) => $('div', { className: 'row' }, $('span', { textContent: login }), $('span', { className: 'grow' }),
           roles(r, e => patch({ grants: { [login]: e.target.value } })),
-          $('button', { className: 'btn', textContent: 'Remove', onclick: () => patch({ grants: { [login]: null } }) }))),
-        $('div', { className: 'row' }, who, as, $('button', { className: 'btn primary', textContent: 'Add', onclick: () => who.value.trim() && patch({ grants: { [who.value.trim()]: as.value } }) })),
-        $('div', { className: 'row' }, $('input', { value: a.url, readOnly: true }), $('button', { className: 'btn', textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(a.url) })),
-        $('div', { className: 'row' }, $('span', { className: 'grow' }), $('button', { className: 'btn', textContent: 'Done', onclick: () => dlg.close() })))
+          $('button', { textContent: 'Remove', onclick: () => patch({ grants: { [login]: null } }) }))),
+        $('div', { className: 'row' }, who, as, $('button', { className: 'go', textContent: 'Add', onclick: () => who.value.trim() && patch({ grants: { [who.value.trim()]: as.value } }) })),
+        $('div', { className: 'row' }, $('input', { value: a.url, readOnly: true }), $('button', { textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(a.url) })),
+        $('div', { className: 'row' }, $('span', { className: 'grow' }), $('button', { textContent: 'Done', onclick: () => dlg.close() })))
     }
     draw()
     dlg.addEventListener('close', () => (dlg.remove(), drawBar()))

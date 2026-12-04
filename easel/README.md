@@ -36,14 +36,15 @@ artifacts layer on. A new type is a folder under `types/`.
     store.go    the nine things, on disk as files
     server.go   the HTTP API, access rules, and the sandbox headers
     cli.go      the command line, and `easel node`
-    web/        the gallery and viewer (shell.js) and the page runtime (rt.js)
+    web/        the gallery and viewer (shell.js), the page runtime (rt.js), and
+                the look shared with the editors and any page that wants it (kit.css)
     types/      built-in types: design, slides, doc, sheet, whiteboard
     SKILL.md    how an agent uses it (also printed by `easel skill`)
     test/       end-to-end tests
 
 ## Run it
 
-    go build -o easel .                       # Go 1.22+, standard library only
+    go build -o easel .                       # Go 1.25+, standard library only
 
 On the machine that will host it:
 
@@ -72,11 +73,14 @@ For an agent without skills, one line in its instructions file is enough:
 ## How it works with T3 Code
 
 - An agent in a T3 thread runs `easel publish`. The command reads
-  `T3CODE_THREAD_ID` and records (machine, thread) on the artifact.
+  `T3CODE_THREAD_ID` and records (machine, thread, who published) on the
+  artifact.
 - The agent opens the URL beside the thread with T3's `preview_open`.
 - A person comments in the viewer and presses **Send to agent**.
 - `easel node` on the machine that published sees the event and runs
-  `t3 thread send <thread> -`, so the comment is that thread's next turn.
+  `t3 thread send <thread> -`, so the comment is that thread's next turn. It
+  delivers only to threads its own person published from, tries three times,
+  and marks the thread if T3 could not be reached so it can be sent again.
 - The agent changes the page, replies, resolves. The open page updates itself.
 
 Any other harness works the same way up to the last step: without a T3 thread
@@ -89,7 +93,11 @@ the agent reads comments with `easel comment ls`.
   `tailscale serve` sets. There are no passwords, cookies or API keys to leak.
   It refuses to start on any other address, and refuses requests under any
   host name but its own.
-- **Private by default.** An artifact nobody shared with you answers 404.
+- **Private by default.** An artifact nobody shared with you answers 404, in
+  the API, in the event stream and at its content address. Withdrawing access
+  takes effect on the next request: a content link is not a key.
+- **You are told what your role needs.** Only the owner sees who else an
+  artifact is shared with; only editors see where its agent runs.
 - **A published page is untrusted code.** It is served with
   `Content-Security-Policy: sandbox`, so it has no origin: no cookies, no
   storage, no access to the Easel API or to other artifacts. Its policy allows
@@ -98,30 +106,94 @@ the agent reads comments with `easel comment ls`.
 - **The only way out of the sandbox** is a message to the viewer, which
   allows only what the version declared (`--caps`), only on that artifact,
   with paths checked, and with the viewer's role enforced again by the server.
+- **An editor shows content; it does not run it.** In an artifact made from a
+  type, only the type's own script files run. Markup that a co-editor put in
+  a document, slide or artboard cannot run script, and a file under
+  `project/` opened as a page is inert.
+- **Only a built-in type can be layered on**, so no artifact keeps reading
+  another after access to it was withdrawn.
+- **Previews are read-only.** The gallery runs each page with a bridge that
+  refuses every write, takes no clicks, and switches off a preview that takes
+  the keyboard.
 - **Writes from other websites** are refused: every write needs a header a
   cross-site page cannot send, and a matching `Origin` when one is present.
+  Requests a browser marks as cross-site are refused outright, reads included.
 - **Files are never rendered from the API**, only downloaded. Paths are
   checked in one function before they touch the disk.
 - **A page cannot open links.** It asks the viewer, who sees the address
   and opens it in a new tab, or does not.
+- **A comment thread is a record.** It only grows, has one fixed shape, and
+  every message carries the login of whoever sent it. Nobody rewrites or
+  removes what someone else said.
 - **Comments reach an agent only when an editor sends them**, and a thread
-  waiting for delivery cannot be changed by anyone below editor.
+  waiting for delivery cannot be changed by anyone below editor. The agent
+  receives the thread quoted, marked as what people typed, and only in a
+  session that the same person published from. A machine or thread name is a
+  plain name: it can never be read as an option to a command.
+- **The command line protects the machine it runs on.** It speaks only https
+  (or http to this machine), skips hidden folders when publishing, writes
+  pulled files inside the folder it was given and nowhere else, bounds what it
+  reads, and strips control characters from what it prints.
 
-Known limits, stated plainly:
+### Known limits, stated plainly
 
 - Any program running on the host machine can reach the loopback port and
-  claim any identity. Host it on a machine you trust, as you would any
+  claim any identity. Host it on a machine only you use, as you would any
   service behind `tailscale serve`.
-- Tagged devices and Funnel visitors have no user identity, so they get 401.
-- A page may load scripts from the allowed CDNs. The request itself is
-  visible to that CDN.
+- A plain page is its publisher's program. Whoever can edit an artifact can
+  publish script that runs for everyone who opens it, with what that version
+  declared (`--caps`), and removing their access does not remove their script.
+  Give `edit` to people you would let write the page, and restore an earlier
+  version if that changes.
+- "No network" has two gaps. A page may load scripts and fonts from the
+  allowed CDNs, and the address of such a request can carry whatever the page
+  could read. And Chromium ignores the policy that should block WebRTC, so a
+  page can also reach a peer that way. What a page can read is its own files,
+  its artifact's documents and, if it declared `user`, the viewer's login.
+- Tagged devices and Funnel visitors have no user identity. They get the
+  gallery's own files (which hold nothing private) and 401 from everything else.
+- `easel node` runs the `t3` it finds on `PATH`. Keep that path yours.
 - There are no quotas beyond per-file (16 MB), per-version (512 files) and
-  per-document (1 MB) limits.
+  per-document (1 MB) limits, and five minutes to send a request.
+
+### The review of December 2026
+
+Four agent sessions (pi, on a local Kimi K3.1) attacked it at once, each with
+a copy of the source and a server of its own: the network edge, access
+control, the browser side, and the agent side. Beyond what they broke, they
+recorded what held, including a 258-check matrix of every route under every
+role. What they found, and what changed:
+
+| Found | Now |
+|---|---|
+| A content link kept working after access was withdrawn, for anyone holding it | content is served only to someone who may see the artifact, checked every time |
+| An artifact layered on another kept reading it after access was withdrawn | only built-in types can be layered on |
+| A commenter could rewrite other people's messages or sign as them, and the result reached the agent | threads only grow, in one exact shape, each message signed; delivery quotes them as untrusted |
+| An editor could aim a thread at another person's agent session, or name a thread like a command option | a node delivers only to its own person's threads; names are validated |
+| Markup planted by a co-editor ran in the design, slides and doc editors with the viewer's rights | no inline script in typed artifacts; `project/` is inert as a page |
+| A gallery preview could take the keyboard | it is switched off the moment it does |
+| A malformed comment stopped the viewer from opening | the shape is enforced, and the viewer skips what it cannot read |
+| The event stream told everyone about deletions, replayed old values, and let another site fake presence | each is filtered by what the caller may read now; presence only from Easel's own pages |
+| A viewer could read the sharing list and the agent's machine and thread | shown to the owner and to editors only |
+| The command line published hidden folders, wrote pulled files outside the target folder, read without bound, printed terminal escapes, and spoke plain http | all five closed |
+| No deadline on uploads, answers cacheable, the shell served once without its policy, broken JSON accepted | deadline and `no-store` added, the stray route removed, bad input refused |
+| CSV export passed formulas through to spreadsheet programs | text that would run is marked as text |
+| A failed delivery to T3 was lost silently | three tries, then the thread says so and can be sent again |
+
+Not tested: browsers other than Chromium, a real `tailscale serve` in front
+(the header rules were tested directly), and exhaustion by flood.
 
 ## Tests
 
     go build -o easel . && node test/e2e.mjs      # needs Node 22+ and chromium
 
-There are no unit tests. Every test starts the real server, drives it with
+There are no unit tests. Every one of the 46 tests starts the real server, drives it with
 the real command line as an agent would, and opens real pages in headless
 Chromium as a person would. Only the `t3` command is replaced by a stub.
+
+## Notices
+
+- The typeface is Hanken Grotesk, by the Hanken Grotesk Project Authors, under
+  the SIL Open Font License 1.1 (`web/OFL.txt`).
+- The two built-in backgrounds come from the Local AI app: a photograph of
+  clouds, and Michelangelo's *Creation of Adam* (c. 1512), a public-domain work.

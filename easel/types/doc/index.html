@@ -4,23 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Document</title>
+<link rel="stylesheet" href="/_/kit.css">
 <style>
-:root { --bg: #f6f5f1; --page: #fffefb; --line: #dedbd2; --fg: #1d1c19; --dim: #6b6860; --accent: #2f5bd8; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --bg: #121211; --page: #1a1a18; --line: #302f2b; --fg: #eceae4; --dim: #a09c92; --accent: #8fa8ff; } }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 Georgia, "Times New Roman", serif; }
-#bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; background: var(--page); border-bottom: 1px solid var(--line); font: 13px system-ui, sans-serif; }
+body { background: var(--ground); }
+#bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
 #bar[hidden] { display: none; }
-#bar button, #bar select { font: inherit; color: inherit; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); cursor: pointer; }
-#status { margin-left: auto; color: var(--dim); font-size: 12px; }
-#doc { max-width: 760px; min-height: 80vh; margin: 24px auto; padding: 56px 64px; background: var(--page); border: 1px solid var(--line); border-radius: 4px; outline: none; overflow-wrap: anywhere; }
+#status { margin-left: auto; color: var(--muted); font-size: 12px; }
+#doc { max-width: 760px; min-height: 80vh; margin: 24px auto; padding: 56px 64px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; outline: none; overflow-wrap: anywhere; font-size: 16px; line-height: 1.65; }
 #doc h1 { font-size: 2em; line-height: 1.15; margin: .2em 0 .5em; } #doc h2 { font-size: 1.4em; margin: 1.4em 0 .4em; } #doc h3 { font-size: 1.1em; margin: 1.2em 0 .3em; }
-#doc p { margin: 0 0 .9em; } #doc img { max-width: 100%; } #doc a { color: var(--accent); }
+#doc p { margin: 0 0 .9em; } #doc img { max-width: 100%; } #doc a { color: inherit; text-underline-offset: 3px; }
 #doc table { border-collapse: collapse; margin: 1em 0; } #doc td, #doc th { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
-#doc blockquote { margin: 1em 0; padding-left: 16px; border-left: 3px solid var(--line); color: var(--dim); }
-#doc pre, #doc code { font: 14px/1.5 ui-monospace, monospace; background: var(--bg); border-radius: 4px; } #doc pre { padding: 12px; overflow: auto; } #doc code { padding: 1px 4px; }
+#doc blockquote { margin: 1em 0; padding-left: 16px; border-left: 3px solid var(--line); color: var(--muted); }
+#doc pre, #doc code { font: 14px/1.5 ui-monospace, monospace; background: var(--surface); border-radius: 4px; } #doc pre { padding: 12px; overflow: auto; } #doc code { padding: 1px 4px; }
 @media (max-width: 720px) { #doc { margin: 0; padding: 24px 18px; border: 0; } }
 @media print { #bar { display: none; } #doc { margin: 0; border: 0; } }
+.preview #bar, .preview #panel { display: none; }
 </style>
 </head>
 <body>
@@ -32,83 +30,6 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 Georgi
   <span id="status"></span>
 </div>
 <article id="doc"></article>
-<script>
-// Document: one HTML fragment, project/doc.html, shown as a page and edited in
-// place. A person types here; an agent publishes the same file. Whoever saves
-// second is told, and the version they replaced stays in the history.
-(async () => {
-  const [art, user] = await Promise.all(['artifact', 'user'].map(n => claude.use(n)))
-  const doc = document.getElementById('doc'), el = id => document.getElementById(id)
-  if (!art) return void (doc.textContent = 'Open this document in Easel.')
-  document.head.append(Object.assign(document.createElement('base'), { href: 'project/' })) // img/x.png resolves inside project/
-  const status = s => (el('status').textContent = s)
-  const canEdit = (await user.me()).canEdit
-  let version, clean = '', timer, chain = Promise.resolve()
-  const queue = fn => (chain = chain.then(fn).catch(e => status('Not saved: ' + e.message)))
-
-  // The caret is remembered as a count of characters, so it survives the
-  // document being replaced under it.
-  const caretAt = () => {
-    const s = getSelection()
-    if (!s.rangeCount || !doc.contains(s.anchorNode)) return -1
-    const r = document.createRange()
-    r.selectNodeContents(doc)
-    r.setEnd(s.anchorNode, s.anchorOffset)
-    return r.toString().length
-  }
-  const caretTo = n => {
-    const w = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT)
-    for (let t = w.nextNode(); t && n >= 0; n -= t.length, t = w.nextNode()) if (n <= t.length) return getSelection().collapse(t, n)
-  }
-
-  async function pull() {
-    const info = await art.info(), html = await fetch('doc.html', { cache: 'no-store' }).then(r => (r.ok ? r.text() : ''))
-    const at = caretAt()
-    version = info.version
-    document.title = info.title
-    doc.innerHTML = html || `<h1>${info.title.replace(/[<&]/g, c => '&#' + c.charCodeAt(0) + ';')}</h1><p><br></p>`
-    clean = doc.innerHTML
-    caretTo(at)
-    status((canEdit ? 'Saved' : 'View only') + ' · v' + version)
-  }
-  async function save() {
-    const html = doc.innerHTML
-    if (html === clean) return
-    status('Saving…')
-    let over = ''
-    for (;;) {
-      try {
-        version = (await art.write({ 'project/doc.html': html }, { base: version })).version
-        break
-      } catch (e) {
-        if (e.code !== 'conflict') throw e
-        over = ` over v${(version = (await art.info()).version)}, which is kept in the history`
-      }
-    }
-    clean = html
-    status(`Saved · v${version}${over}`)
-  }
-  art.onVersion(ev => queue(() => (ev.data.head <= version ? null : doc.innerHTML !== clean ? save() : pull())))
-
-  await pull()
-  if (!canEdit) return
-  el('bar').hidden = false
-  doc.contentEditable = 'true'
-  const changed = () => { status('Unsaved changes'); clearTimeout(timer); timer = setTimeout(() => queue(save), 800) }
-  const run = (cmd, arg) => { doc.focus(); document.execCommand(cmd, false, arg); changed() }
-  doc.addEventListener('input', changed)
-  for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => run(b.dataset.cmd)
-  el('block').onchange = e => run('formatBlock', e.target.value)
-  el('link').onclick = () => { const url = prompt('Link to', 'https://'); if (/^(https?|mailto):/.test(url || '')) run('createLink', url) }
-  el('image').onclick = () => el('file').click()
-  el('file').onchange = async e => {
-    const f = e.target.files[0], name = 'img/' + f.name.replace(/[^A-Za-z0-9.-]+/g, '-'), bytes = new Uint8Array(await f.arrayBuffer())
-    let bin = ''
-    for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768))
-    await queue(async () => (version = (await art.write({ ['project/' + name]: { base64: btoa(bin) } }, { base: version })).version))
-    run('insertImage', name)
-  }
-})()
-</script>
+<script src="app.js"></script>
 </body>
 </html>

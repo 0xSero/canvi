@@ -97,6 +97,7 @@ export async function launch() {
       waitForFrame: (expr, ms) => until('frame: ' + expr, async () => evalIn(frameSession(), expr), ms),
       screenshot: async file => writeFileSync(file, Buffer.from((await send('Page.captureScreenshot', { format: 'png' }, sessionId)).data, 'base64')),
       resize: (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 600 }, sessionId),
+      key: async k => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, text: type === 'keyDown' ? k : undefined }, sessionId) }, // a real keystroke, wherever the keyboard is
       close: () => send('Target.closeTarget', { targetId }),
     }
   }

@@ -6,6 +6,8 @@
   const off = { use: async () => null }
   if (parent === window) return void (window.easel = window.claude = off)
 
+  // The gallery shows each page small and read-only; a page can hide its controls there.
+  if (location.search === '?preview') document.documentElement.classList.add('preview'), (document.documentElement.style.overflow = 'hidden')
   let seq = 0
   const pending = new Map(), listeners = new Set()
   const call = (cap, method, ...args) => new Promise((ok, fail) => {
