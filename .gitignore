@@ -1,0 +1,5 @@
+# the built binary
+easel/easel
+# raw downloads from claude.ai used for research: its editor bundle and other artifacts
+research/*
+!research/claude-canvas-report.md
