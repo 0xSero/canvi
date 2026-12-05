@@ -40,7 +40,8 @@ artifacts layer on. A new type is a folder under `types/`.
                 look shared with the editors and any page that wants it (kit.css),
                 and the library a page draws itself with when saved (shot.js)
     types/      built-in types: design, slides, doc, sheet, whiteboard
-    SKILL.md    how an agent uses it (also printed by `canvi skill`)
+    skills/     how an agent uses it, and how one sets it up (`canvi skill`,
+                `canvi skill deploy`)
     test/       end-to-end tests
 
 ## Run it
@@ -52,10 +53,11 @@ On the machine that will host it:
     canvi serve --url https://HOST.TAILNET.ts.net:8443        # listens on 127.0.0.1:7070
     tailscale serve --bg --https=8443 http://127.0.0.1:7070
 
-`../deploy.sh` does all of this for the machines it names: it builds for
-Linux and macOS, copies the binary, installs the skill and the canvas rule in
+[`../install.sh`](../install.sh) does all of this and what follows, for one
+machine: `install.sh server` on the host, `install.sh URL` on every other. It
+fetches the build for the machine, installs the skills and the canvas rule in
 every agent harness it finds, and runs `canvi` and `canvi node` as user
-services.
+services. What it does by hand is below.
 
 Data lives in `~/.local/share/canvi`. Back it up by copying the folder.
 

@@ -1,5 +1,4 @@
 # the built binary
 canvi/canvi
-# raw downloads from claude.ai used for research: its editor bundle and other artifacts
-research/*
-!research/claude-canvas-report.md
+# notes and downloads kept beside the checkout
+/research/

@@ -17,7 +17,7 @@ body { display: grid; grid-template: auto 1fr / 1fr 260px; background: var(--gro
 .board { position: absolute; }
 .label { position: absolute; left: 0; bottom: 100%; padding: 0 0 5px; white-space: nowrap; color: var(--muted); font-size: 12px; cursor: move; user-select: none; }
 .surface { box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, .5); cursor: default; }
-.note { position: absolute; cursor: move; white-space: pre-wrap; }
+.note { position: absolute; cursor: move; white-space: pre-wrap; transform-origin: 0 0; }
 .sticky { padding: 10px; border-radius: 2px; color: #1d1c19; box-shadow: 0 3px 8px rgba(0, 0, 0, .18); font-size: 14px; }
 .sticky.yellow { background: #fde68a; } .sticky.gray { background: #d6d3d1; } .sticky.blue { background: #bfdbfe; } .sticky.green { background: #bbf7d0; } .sticky.pink { background: #fbcfe8; }
 .title1 { font-size: 72px; font-weight: 700; line-height: 1; white-space: nowrap; }
