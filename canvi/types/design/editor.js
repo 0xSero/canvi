@@ -84,7 +84,7 @@
     world.querySelectorAll('.note').forEach(n => n.remove())
     for (const [id, n] of Object.entries(index.notes)) {
       const el = $('div', { className: 'note ' + (n.kind === 'title1' ? 'title1' : 'sticky ' + (n.fill || 'yellow')), textContent: n.text })
-      Object.assign(el.style, { left: n.x + 'px', top: n.y + 'px', width: n.kind === 'title1' ? '' : (n.w || 220) + 'px' })
+      Object.assign(el.style, { left: n.x + 'px', top: n.y + 'px', width: n.kind === 'title1' ? '' : (n.w || 220) + 'px', transform: `scale(${n.s || 1})` })
       el.onpointerdown = e => drag(e, n, () => select(null, null, id))
       el.ondblclick = () => canEdit && type(el, () => change(() => (n.text = el.innerText)))
       el.dataset.id = id
@@ -279,7 +279,8 @@
   }
   function addNote() {
     const id = 'n' + Date.now().toString(36)
-    change(() => (index.notes[id] = { x: Math.round((80 - px) / zoom), y: Math.round((80 - py) / zoom), w: 220, text: 'Note', fill: 'yellow' }))
+    // A note is added at the size it reads at on screen, however far out the canvas is zoomed.
+    change(() => (index.notes[id] = { x: Math.round((80 - px) / zoom), y: Math.round((80 - py) / zoom), w: 220, s: Math.max(1, +(1.25 / zoom).toFixed(1)), text: 'Note', fill: 'yellow' }))
     select(null, null, id)
   }
   function insert(html) {
@@ -343,6 +344,7 @@
           $('option', { value: '', textContent: 'Sticky', selected: !n.kind }), $('option', { value: 'title1', textContent: 'Row title', selected: n.kind === 'title1' }))),
         !n.kind && $('label', { className: 'field' }, $('span', { textContent: 'Colour' }), $('select', { onchange: e => change(() => (n.fill = e.target.value)) },
           ['yellow', 'gray', 'blue', 'green', 'pink'].map(c => $('option', { value: c, textContent: c, selected: c === (n.fill || 'yellow') })))),
+        field('Size', n.s || 1, v => change(() => (n.s = Math.min(40, Math.max(.5, +v || 1)))), 'number'),
         $('p', { textContent: 'Double-click the note to edit its text.' }), button('Delete note', del))
     } else {
       kids.push($('h4', { textContent: 'Canvas' }), field('Title', index.title, v => change(() => (index.title = v))),
@@ -373,7 +375,7 @@
 
   function fit(names = index.order) {
     const fs = names.map(n => index.boards[n]).filter(Boolean)
-    if (names === index.order) for (const n of Object.values(index.notes)) fs.push({ x: n.x, y: n.y, w: n.kind ? n.text.length * 40 : n.w || 220, h: n.kind ? 72 : 120 })
+    if (names === index.order) for (const n of Object.values(index.notes)) fs.push({ x: n.x, y: n.y, w: (n.kind ? n.text.length * 40 : n.w || 220) * (n.s || 1), h: (n.kind ? 72 : 120) * (n.s || 1) })
     if (!fs.length) return
     const x0 = Math.min(...fs.map(f => f.x)), y0 = Math.min(...fs.map(f => f.y)) - 30
     const x1 = Math.max(...fs.map(f => f.x + f.w)), y1 = Math.max(...fs.map(f => f.y + f.h))

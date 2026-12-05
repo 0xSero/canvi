@@ -161,7 +161,7 @@ async function drawSide(current) {
       list.length > 0 && $('div', { className: 'label', textContent: 'Recent' }),
       $('nav', { className: 'menu' }, list.slice(0, 8).map(a => link('/a/' + a.id, a.id === current, a.title)))),
     backdrop(),
-    $('div', { className: 'me dim', textContent: me.login, title: 'Signed in through Tailscale' }))
+    $('div', { className: 'me dim hush', textContent: me.login, title: 'Signed in through Tailscale' }))
   return { list, label: filters.find(f => f[0] === filter)?.[1] || filter, filter }
 }
 
@@ -282,7 +282,7 @@ function gallery({ list, label, filter }) {
     $('div', { className: 'items' }, shown.map(a => $('a', { className: 'item', href: '/a/' + a.id, onclick: nav },
       preview(a),
       $('b', { textContent: a.title }),
-      $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner}` })))),
+      $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner.split('@')[0]}` })))),
     !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' }))
   fill(main, page)
 }
@@ -397,7 +397,7 @@ async function viewer(id) {
     if (document.activeElement !== title) Object.assign(title, { value: a.title, size: Math.max(4, a.title.length), readOnly: !canEdit() })
     fill(tools,
       $('select', { title: 'Versions', onchange: e => load(+e.target.value === a.head ? 0 : +e.target.value) },
-        versions.map(v => $('option', { value: v.n, selected: v.n === view.v, textContent: `v${v.n} · ${ago(v.time)} · ${v.actor?.host || v.by}${v.msg ? ' · ' + v.msg : ''}` }))),
+        versions.map(v => $('option', { value: v.n, selected: v.n === view.v, textContent: `v${v.n} · ${ago(v.time)} · ${v.actor?.host || String(v.by).split('@')[0]}${v.msg ? ' · ' + v.msg : ''}` }))),
       old && canEdit() && $('button', { textContent: 'Restore this version', onclick: async () => {
         await api('POST', `/a/${id}/v?base=${a.head}&from=${view.v}&msg=${encodeURIComponent('Restored v' + view.v)}`)
         load()
@@ -506,12 +506,12 @@ async function viewer(id) {
           $('select', { onchange: e => patch({ access: e.target.value }) },
             $('option', { value: 'private', textContent: 'no access', selected: a.access === 'private' }),
             $('option', { value: 'tailnet', textContent: 'can view', selected: a.access === 'tailnet' }))),
-        $('div', { className: 'row' }, $('span', { textContent: a.owner }), $('span', { className: 'grow' }), $('span', { className: 'dim', textContent: 'owner' })),
-        Object.entries(a.grants || {}).map(([login, r]) => $('div', { className: 'row' }, $('span', { textContent: login }), $('span', { className: 'grow' }),
+        $('div', { className: 'row' }, $('span', { className: 'hush', textContent: a.owner }), $('span', { className: 'grow' }), $('span', { className: 'dim', textContent: 'owner' })),
+        Object.entries(a.grants || {}).map(([login, r]) => $('div', { className: 'row' }, $('span', { className: 'hush', textContent: login }), $('span', { className: 'grow' }),
           roles(r, e => patch({ grants: { [login]: e.target.value } })),
           $('button', { textContent: 'Remove', onclick: () => patch({ grants: { [login]: null } }) }))),
         $('div', { className: 'row' }, who, as, $('button', { className: 'go', textContent: 'Add', onclick: () => who.value.trim() && patch({ grants: { [who.value.trim()]: as.value } }) })),
-        $('div', { className: 'row' }, $('input', { value: a.url, readOnly: true }), $('button', { textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(a.url) })),
+        $('div', { className: 'row' }, $('input', { className: 'hush', value: a.url, readOnly: true }), $('button', { textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(a.url) })),
         $('div', { className: 'row' }, $('span', { className: 'grow' }), $('button', { textContent: 'Done', onclick: () => dlg.close() })))
     }
     draw()

@@ -5,7 +5,7 @@
 //   go build -o canvi . && node test/e2e.mjs
 
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, symlinkSync, rmSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, symlinkSync, rmSync, readdirSync, cpSync } from 'node:fs'
 import { tmpdir, hostname } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -453,8 +453,39 @@ await test('the event log streams and resumes from a cursor', async () => {
   assert.match(new TextDecoder().decode((await later.body.getReader().read()).value), /^: ready\n\nid: 4\n/)
 })
 
-await test('the skill ships inside the binary', () => {
+await test('the skills ship inside the binary, and install.sh sets a machine up from nothing', () => {
   assert.match(canvi(['skill']), /canvi publish/)
+  assert.match(canvi(['skill', 'deploy']), /install\.sh server/)
+  // A machine with two agent harnesses, and stand-ins for systemd, Tailscale and T3 that write down what they are asked.
+  const home = join(tmp, 'machine'), stubs = join(tmp, 'stubs'), read = f => readFileSync(join(home, f), 'utf8')
+  for (const d of ['.claude', '.codex', '.local/bin']) mkdirSync(join(home, d), { recursive: true })
+  mkdirSync(stubs)
+  writeFileSync(join(home, '.claude/CLAUDE.md'), 'Mine.\n')
+  for (const [name, does] of Object.entries({ systemctl: '', t3: '', tailscale: `[ "$1" = status ] && echo '{"Self": {"DNSName": "box.tail1234.ts.net."}}'` }))
+    writeFileSync(join(stubs, name), `#!/bin/sh\necho "${name} $*" >> "${stubs}/log"\n${does}\nexit 0\n`, { mode: 0o755 })
+  const install = (...args) => {
+    cpSync(bin, join(home, '.local/bin/canvi.new')) // a build put there is used; nothing is downloaded
+    const r = spawnSync('bash', [join(dirname(bin), '..', 'install.sh'), ...args], { encoding: 'utf8', env: { PATH: `${stubs}:${process.env.PATH}`, HOME: home } })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout
+  }
+  assert.equal(spawnSync('bash', [join(dirname(bin), '..', 'install.sh')], { env: { PATH: process.env.PATH, HOME: home } }).status, 2) // nothing to go on yet
+  // As a machine that uses the canvas, twice over, then as an update with nothing said.
+  for (const args of [[url], [url], []]) assert.match(install(...args), /ok +server reachable/)
+  assert.match(read('.claude/skills/canvi/SKILL.md'), /canvi publish/)
+  assert.match(read('.codex/skills/canvi-deploy/SKILL.md'), /install\.sh server/)
+  assert.ok(existsSync(join(home, '.agents/skills/canvi/SKILL.md')) && !existsSync(join(home, '.pi'))) // the shared folder always, a harness only if it is there
+  assert.ok(read('.claude/CLAUDE.md').startsWith('Mine.\n') && read('.claude/CLAUDE.md').split('canvi:begin').length === 2) // the rule once, after what was there
+  assert.equal(read('.config/canvi/url').trim(), url)
+  assert.match(read('.config/systemd/user/canvi-node.service'), /canvi node/)
+  assert.ok(!existsSync(join(home, '.config/systemd/user/canvi.service')))
+  // As the host: the address is the machine's own name on the tailnet, served to the tailnet only.
+  assert.match(install('server'), /Canvi is at https:\/\/box\.tail1234\.ts\.net:8443/)
+  assert.match(read('.config/systemd/user/canvi.service'), /canvi serve --url https:\/\/box\.tail1234\.ts\.net:8443\n/)
+  const log = readFileSync(join(stubs, 'log'), 'utf8')
+  assert.match(log, /tailscale serve --bg --https=8443 http:\/\/127\.0\.0\.1:7070/)
+  assert.match(log, /systemctl --user restart canvi canvi-node/)
+  assert.ok(!/funnel/.test(log))
 })
 
 // ---------------------------------------------------------------- pages in a browser
@@ -712,6 +743,9 @@ await test('layout edits: resize an artboard, add an artboard and a note', async
   assert.equal(index.boards['Plans.html'].w, 500)
   assert.ok(index.boards['Board.html'] && index.order.includes('Board.html'))
   assert.equal(Object.keys(index.notes).length, 2)
+  // However far out the canvas is zoomed, a new note is a readable size on screen.
+  assert.ok(Object.values(index.notes).find(n => n.text === 'Note').s >= 1)
+  assert.ok((await cp.frame(`[...document.querySelectorAll('.note.sticky')].find(n => n.textContent === 'Note').getBoundingClientRect().width`)) >= 219)
   assert.match(canvi(['get', canvas, 'project/Board.html']), /<h1 style="margin: 0; font-size: 32px">Heading<\/h1>/)
 })
 

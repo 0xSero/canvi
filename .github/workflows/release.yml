@@ -1,0 +1,30 @@
+# Every change to main is built for the three kinds of machine and published as
+# the release install.sh downloads from.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: canvi/go.mod
+          cache: false
+      - name: Build
+        run: |
+          cd canvi
+          for t in linux/amd64 linux/arm64 darwin/arm64; do
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags='-s -w' -o ../canvi-${t%/*}-${t#*/} .
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest canvi-linux-amd64 canvi-linux-arm64 canvi-darwin-arm64 --target "$GITHUB_SHA" --title "Latest build" --notes "Built from $GITHUB_SHA. install.sh downloads these."

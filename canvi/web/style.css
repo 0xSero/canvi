@@ -17,8 +17,10 @@ html, body, #app { height: 100%; }
 .menu a:hover, .menu a.on, .menu button:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
 .menu span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .label { padding: 18px 10px 6px; font-size: 12px; color: var(--muted); }
-.me { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; filter: blur(5px); transition: filter .15s; }
-.me:hover { filter: none; }
+.me { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
+/* A login is an email and a link names the tailnet: both stay blurred until pointed at, so a screen can be shown to others. */
+.hush { filter: blur(5px); transition: filter .15s; }
+.hush:hover, .hush:focus { filter: none; }
 
 /* A button that opens a small sheet beside it. */
 .pop { position: relative; }
