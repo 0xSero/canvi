@@ -382,7 +382,12 @@ await test('an artifact tells each person only what their role needs, and the an
   assert.equal((await http('GET', `/api/a/${id}`)).headers.get('cache-control'), 'no-store')
   assert.equal((await http('GET', `/api/a/${id}/view`)).headers.get('cache-control'), 'no-store')
   assert.equal((await fetch(url + '/_/')).status, 404) // the shell is served only where its policy is
-  assert.equal((await fetch(url + '/_/shell.js')).status, 200)
+  const shell = await fetch(url + '/_/shell.js'), build = shell.headers.get('x-canvi-build')
+  assert.equal(shell.status, 200)
+  // The shell's files are kept by the browser and asked after each time; every answer names the build, so an old copy can tell.
+  assert.ok(build && shell.headers.get('etag') === `"${build}"` && shell.headers.get('cache-control') === 'no-cache')
+  assert.equal((await fetch(url + '/_/shell.js', { headers: { 'If-None-Match': `"${build}"` } })).status, 304)
+  assert.equal((await http('GET', '/api/me')).headers.get('x-canvi-build'), build)
   assert.equal((await http('POST', '/api/a', { body: '{"title":' })).status, 400) // half a request makes nothing
   assert.match(canvi(['publish', mkdirSync(join(tmp, 'empty'), { recursive: true }) || join(tmp, 'empty')], { fails: true }), /nothing to publish/)
 })
@@ -897,10 +902,17 @@ await test('a link out of a page is offered to the viewer, not followed', async 
   await p.close()
 })
 
-await test('the shell: the sidebar filters and creates, items are previewed read-only, the cover is moved, scaled and remembered, a page can wear the same look', async () => {
+await test('the shell: the sidebar filters and creates, items on screen are previewed read-only, the cover is moved, scaled and remembered, a page can wear the same look', async () => {
   canvi(['publish', file('grab.html', '<title>Grabber</title><input id="i"><script>setInterval(() => i.focus(), 30)</script>')])
   const p = await browser.open(url + '/')
-  await p.waitFor(`document.querySelectorAll('.item').length > 3`)
+  await p.waitFor(`document.querySelectorAll('.item').length > 20`)
+  // Only the items on screen, or about to be, run their pages: one scrolled away from is stopped, one scrolled to is started.
+  const running = `[...document.querySelectorAll('.item')].map(a => +!!a.querySelector('iframe')).join('')`
+  await p.waitFor(`/^1+0+$/.test(${running})`)
+  await p.eval(`document.querySelector('.list').scrollTo(0, 1e6)`)
+  await p.waitFor(`/^0+1+$/.test(${running})`)
+  await p.eval(`document.querySelector('.list').scrollTo(0, 0)`)
+  await p.waitFor(`/^1+0+$/.test(${running})`)
   // A preview that takes the keyboard is switched off, and what is typed next reaches the gallery.
   // (Chromium 158 no longer lets such a frame take it at all, so the wait is for the page to have had its chance.)
   await p.waitFor(`(() => { const it = [...document.querySelectorAll('.item')].find(a => a.textContent.includes('Grabber')), f = it?.querySelector('iframe'); return it && (!f || f.classList.contains('in')) })()`)

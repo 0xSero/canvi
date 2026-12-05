@@ -22,11 +22,17 @@ const guard = () => {
 addEventListener('blur', guard)
 setInterval(guard, 250)
 
+// The server names its build in every answer. A different name than at first
+// means this page is an old copy, and the next move loads the new one.
+let build, stale = false
 async function api(method, path, body) {
   const res = await fetch('/api' + path, {
     method, headers: { 'X-Canvi': '1', ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
   })
+  const b = res.headers.get('X-Canvi-Build')
+  stale ||= !!build && !!b && b !== build
+  build ??= b
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), data, { status: res.status })
   return data
@@ -175,6 +181,7 @@ async function route() {
   const m = location.pathname.match(/^\/a\/([^/]+)/)
   try {
     const all = await drawSide(m?.[1])
+    if (stale) return location.reload()
     await (m ? viewer(m[1]) : gallery(all))
   } catch (e) {
     fill(main, $('main', { className: 'list' }, $('header', {}, toggle()), $('p', { className: 'empty', textContent: e.status === 404 ? 'Nothing here, or it is not shared with you.' : e.message })))
@@ -241,24 +248,43 @@ function serve(frame, bridge, other = () => {}) {
 
 function gallery({ list, label, filter }) {
   document.title = 'Canvi'
-  const shown = list.filter(a => !filter || kind(a) === filter), stops = []
+  const shown = list.filter(a => !filter || kind(a) === filter), page = $('main', { className: 'list' }), live = new Map(), line = []
   // Each item is shown as itself: its page, small, alive, and unable to change anything.
+  // A page runs only while its item is on screen or about to be, and four at most are starting at once.
+  let starting = 0
+  const next = () => { while (starting < 4 && line.length) line.shift()() }
+  const eye = new IntersectionObserver(es => es.forEach(e => e.target.show(e.isIntersecting)), { root: page, rootMargin: '300px' })
   const preview = a => {
-    let view = {}
-    const frame = $('iframe', { sandbox: 'allow-scripts', loading: 'lazy', tabIndex: -1, 'aria-hidden': 'true', onload: () => frame.src && frame.classList.add('in') })
-    stops.push(serve(frame, reads(a.id, () => view, () => 'view')))
-    api('GET', `/a/${a.id}/view`).then(v => ((view = v), (frame.src = v.src + '?preview'))).catch(() => {})
-    return $('div', { className: 'thumb' }, frame)
+    const thumb = $('div', { className: 'thumb' })
+    thumb.show = on => {
+      if (!on) return live.get(thumb)?.(), live.delete(thumb), thumb.replaceChildren()
+      if (live.has(thumb)) return
+      let view = {}, done = false
+      const end = () => done || ((done = true), starting--, next())
+      const frame = $('iframe', { sandbox: 'allow-scripts', tabIndex: -1, 'aria-hidden': 'true', onload: () => frame.src && (frame.classList.add('in'), end()) })
+      live.set(thumb, serve(frame, reads(a.id, () => view, () => 'view')))
+      thumb.append(frame)
+      line.push(() => {
+        if (!frame.isConnected) return
+        starting++
+        setTimeout(end, 4000) // a page that is slow to load does not hold the others up
+        api('GET', `/a/${a.id}/view`).then(v => ((view = v), (frame.src = v.src + '?preview'))).catch(end)
+      })
+      next()
+    }
+    eye.observe(thumb)
+    return thumb
   }
-  stop = () => stops.forEach(f => f())
-  fill(main, $('main', { className: 'list' },
+  stop = () => (eye.disconnect(), live.forEach(f => f()))
+  fill(page,
     cover(),
     $('header', {}, toggle(), $('h1', { textContent: label }), $('span', { className: 'dim', textContent: shown.length || '' })),
     $('div', { className: 'items' }, shown.map(a => $('a', { className: 'item', href: '/a/' + a.id, onclick: nav },
       preview(a),
       $('b', { textContent: a.title }),
       $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner}` })))),
-    !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' })))
+    !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' }))
+  fill(main, page)
 }
 
 // A PDF with one JPEG to a page, at the size the page had on screen (96 to the inch).

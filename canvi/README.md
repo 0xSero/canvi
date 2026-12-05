@@ -134,7 +134,7 @@ the agent reads comments with `canvi comment ls`.
   another after access to it was withdrawn.
 - **Previews are read-only.** The gallery runs each page with a bridge that
   refuses every write, takes no clicks, and switches off a preview that takes
-  the keyboard.
+  the keyboard. A page runs only while its item is on screen.
 - **Writes from other websites** are refused: every write needs a header a
   cross-site page cannot send, and a matching `Origin` when one is present.
   Requests a browser marks as cross-site are refused outright, reads included.

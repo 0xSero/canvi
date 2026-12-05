@@ -13,7 +13,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +35,19 @@ import (
 
 //go:embed web types SKILL.md
 var assets embed.FS
+
+// build names this build by what it holds. A browser uses it to tell that the
+// shell it has is an old copy, and to keep the copy it has while it is not.
+var build = func() string {
+	h := sha256.New()
+	fs.WalkDir(assets, ".", func(p string, _ fs.DirEntry, _ error) error {
+		if b, err := assets.ReadFile(p); err == nil {
+			h.Write(append([]byte(p), b...))
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}()
 
 var rank = map[string]int{"view": 1, "comment": 2, "interact": 3, "edit": 4, "owner": 5}
 
@@ -197,6 +212,11 @@ func (sv *Server) Handler() http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Canvi-Build", build)
+		if p := r.URL.Path; !strings.HasPrefix(p, "/api/") && !strings.HasPrefix(p, "/c/") { // the shell's own files: kept by the browser, asked after every time
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("ETag", `"`+build+`"`)
+		}
 		switch r.URL.Path {
 		case "/_/rt.js", "/_/shot.js", "/_/kit.css", "/_/hanken.woff2": // what a page with no origin loads: the runtime, the picture maker, the look, its typeface
 			w.Header().Set("Access-Control-Allow-Origin", "*")
