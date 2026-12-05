@@ -21,7 +21,8 @@ styles in the panel, drag artboards, add notes. You change the same files with
 - `boards`: one entry per artboard file, keyed by file name. `x`, `y`, `w`, `h`
   are canvas pixels. Leave 80 px between artboards in a row and 120 between rows.
 - `order`: the same names, back to front.
-- `notes`: a sticky (`w`, `fill`: yellow, gray, blue, green or pink) or, with
+- `notes`: a sticky (`w`, `fill`: yellow, gray, blue, green or pink; `s`
+  scales it, so 4 is four times the size, for a canvas of large artboards) or, with
   `"kind": "title1"`, a large title for a row of artboards. Put a title about
   240 px above its row.
 - Keep every key you are not changing. People move and add things.

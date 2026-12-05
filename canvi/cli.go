@@ -37,7 +37,7 @@ const usage = `canvi: publish pages to the tailnet canvas, and work with them
   comment ls|add|reply|resolve|send <id> [thread] [text] [--on "quoted text"]
   events [--a ID] [--since N]                       stream the event log as JSON lines
   node                                              deliver "send to agent" to T3 threads here
-  skill                                             print how an agent should use canvi
+  skill [deploy]                                    print how an agent should use canvi, or set it up
   doctor                                            check this machine's wiring
   serve [--data DIR] [--addr 127.0.0.1:7070] [--url URL] [--dev-user NAME]
 
@@ -199,7 +199,11 @@ func main() {
 		addr := def("addr", "127.0.0.1:7070")
 		die("%v", serve(def("data", home(".local", "share", "canvi")), addr, def("url", "http://"+addr), first(fl, "dev-user")))
 	case "skill":
-		b, _ := assets.ReadFile("SKILL.md")
+		name := "canvi" // how to use it; `canvi skill deploy` is how to set it up
+		if len(pos) > 0 && pos[0] == "deploy" {
+			name = "canvi-deploy"
+		}
+		b, _ := assets.ReadFile("skills/" + name + "/SKILL.md")
 		os.Stdout.Write(b)
 	case "publish":
 		newClient().publish(arg(0), fl)

@@ -33,7 +33,7 @@ import (
 	"time"
 )
 
-//go:embed web types SKILL.md
+//go:embed web types skills
 var assets embed.FS
 
 // build names this build by what it holds. A browser uses it to tell that the

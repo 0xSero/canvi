@@ -8,10 +8,6 @@ session that published.
 It is one Go binary with no dependencies, one folder of data, and no accounts:
 your Tailscale identity is your login.
 
-![The gallery: a sidebar of kinds, a cover picture, and a live preview of every item](docs/gallery.png)
-
-![A design canvas: artboards an agent published, edited by hand in the browser](docs/canvas.png)
-
 ## What it does
 
 - **Publish anything an agent can write as HTML.** `canvi publish report.html`
@@ -40,36 +36,37 @@ your Tailscale identity is your login.
 - **Any agent can use it.** The interface is a command line and a skill file.
   Nothing is specific to one model or harness.
 
-## Quick start
+## Set it up
 
-Build it (Go 1.25 or newer, standard library only):
+You need a tailnet with MagicDNS and HTTPS certificates turned on. On the
+machine that will host the canvas (Linux with systemd):
 
-    cd canvi && go build -o canvi .
+    curl -fsSL https://raw.githubusercontent.com/sybil-solutions/canvi/main/install.sh | bash -s -- server
 
-On the machine that will host it:
+It prints the canvas's address. On every other machine, with that address:
 
-    canvi serve --url https://HOST.TAILNET.ts.net:8443        # listens on 127.0.0.1:7070
-    tailscale serve --bg --https=8443 http://127.0.0.1:7070
+    curl -fsSL https://raw.githubusercontent.com/sybil-solutions/canvi/main/install.sh | bash -s -- https://HOST.TAILNET.ts.net:8443
 
-On every machine where agents run:
+[`install.sh`](install.sh) puts the command in `~/.local/bin`, installs the
+skills in every agent harness it finds, writes one rule into each harness's
+instructions file so that agents use Canvi as the canvas, and runs the
+services. On the host it puts the server behind `tailscale serve`, which
+answers on the tailnet and nowhere else. Run it again with no argument to
+update.
 
-    mkdir -p ~/.config/canvi && echo https://HOST.TAILNET.ts.net:8443 > ~/.config/canvi/url
-    canvi doctor                # checks the server, your identity and the t3 command
-    canvi node                  # as a user service: delivers "Send to agent" comments to T3 threads
-    mkdir -p ~/.agents/skills/canvi && canvi skill > ~/.agents/skills/canvi/SKILL.md   # most harnesses
-    mkdir -p ~/.claude/skills/canvi && canvi skill > ~/.claude/skills/canvi/SKILL.md   # Claude Code
+Or hand the job to an agent: give it
+[`canvi/skills/canvi-deploy/SKILL.md`](canvi/skills/canvi-deploy/SKILL.md) and
+say "set up Canvi". That skill covers the checks to make first, updating,
+moving, removing, and what to do when something fails.
 
 Then:
 
     canvi publish report.html --msg "First draft"
     # id: k3f9x2…   version: 1   url: https://HOST.TAILNET.ts.net:8443/a/k3f9x2…
 
-[`deploy.sh`](deploy.sh) does all of the above for the machines it names:
-it builds for Linux and macOS, copies the binary, installs the skill in every
-agent harness it finds, and runs `canvi` and `canvi node` as user services. It
-also writes one rule into each harness's instructions file, so that agents use
-Canvi as the canvas and not a hosted one; the rule and the folders are listed
-in [`canvi/README.md`](canvi/README.md#run-it).
+To build it yourself (Go 1.25 or newer, standard library only):
+`cd canvi && go build -o canvi .`. [`deploy.sh`](deploy.sh) builds from a
+checkout and installs on a list of your own machines over SSH.
 
 To try it on one machine with no tailnet, give it a stand-in identity:
 
@@ -90,8 +87,17 @@ To try it on one machine with no tailnet, give it a stand-in identity:
 | `canvi comment ls\|add\|reply\|resolve\|send ID` | read and answer comment threads |
 | `canvi events`, `canvi node`, `canvi doctor`, `canvi skill` | follow changes, deliver comments, check the setup, print the skill |
 
-`canvi` alone prints the full list. [`canvi/SKILL.md`](canvi/SKILL.md) is what
-an agent reads; it is the same text `canvi skill` prints.
+`canvi` alone prints the full list.
+
+## The two skills
+
+- [`canvi`](canvi/skills/canvi/SKILL.md) is how an agent uses the canvas:
+  publish, edit, read and answer comments. `canvi skill` prints it.
+- [`canvi-deploy`](canvi/skills/canvi-deploy/SKILL.md) is how an agent sets
+  Canvi up, updates it and repairs it. `canvi skill deploy` prints it.
+
+Both are plain text for any agent with a shell. `install.sh` puts them in
+every harness it finds.
 
 ## Security
 
@@ -128,7 +134,6 @@ as a person would. Only the `t3` command is replaced by a stub.
 - [`canvi/`](canvi/) is the program: about 2,100 lines of Go and 1,300 of
   JavaScript. [`canvi/README.md`](canvi/README.md) explains how it is put
   together.
-- [`deploy.sh`](deploy.sh) builds it and installs it on the machines that use it.
-- [`SCOPE.md`](SCOPE.md) is the original plan, and [`mockups/`](mockups/) the first mockups.
-- [`research/claude-canvas-report.md`](research/claude-canvas-report.md)
-  describes how the claude.ai canvas works, which this follows.
+- [`install.sh`](install.sh) sets one machine up; [`deploy.sh`](deploy.sh)
+  builds from a checkout and does the same on a list of machines.
+- [`canvi/skills/`](canvi/skills/) holds the two skills.
