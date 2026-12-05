@@ -215,11 +215,32 @@ function gallery({ list, label, filter }) {
     !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' })))
 }
 
+// A PDF with one JPEG to a page, at the size the page had on screen (96 to the inch).
+function pdf(pages) {
+  const out = [], at = []
+  let pos = 0
+  const put = (...xs) => xs.forEach(x => (out.push(x), (pos += x.size ?? x.length)))
+  const obj = (n, dict, ...stream) => ((at[n] = pos), put(`${n} 0 obj\n${dict}\n`, ...stream, 'endobj\n'))
+  put('%PDF-1.4\n')
+  obj(1, '<</Type/Catalog/Pages 2 0 R>>')
+  obj(2, `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => 3 + 3 * i + ' 0 R').join(' ')}]>>`)
+  pages.forEach((p, i) => {
+    const n = 3 + 3 * i, k = Math.min(.75, 14400 / p.w, 14400 / (p.w * p.py / p.px)) // no side of a PDF page may pass 200 inches
+    const W = (p.w * k).toFixed(2), H = (p.w * p.py / p.px * k).toFixed(2), draw = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`
+    obj(n, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${n + 1} 0 R/Resources<</XObject<</I ${n + 2} 0 R>>>>>>`)
+    obj(n + 1, `<</Length ${draw.length}>>`, `stream\n${draw}\nendstream\n`)
+    obj(n + 2, `<</Type/XObject/Subtype/Image/Width ${p.px}/Height ${p.py}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.blob.size}>>`, 'stream\n', p.blob, '\nendstream\n')
+  })
+  const xref = pos
+  put(`xref\n0 ${at.length}\n0000000000 65535 f \n${at.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${at.length}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`)
+  return new Blob(out, { type: 'application/pdf' })
+}
+
 // ---- viewer
 
 async function viewer(id) {
   let a = await api('GET', '/a/' + id)
-  let view, versions = [], threads = [], seen = 0, live = false, railOpen = false, anchor = '', here = [], link = ''
+  let view, versions = [], threads = [], seen = 0, live = false, railOpen = false, anchor = '', here = [], link = '', saving
   const own = new Set() // versions this page wrote without asking for a reload
   const canEdit = () => a.role === 'edit' || a.role === 'owner'
   const frame = $('iframe', { className: 'frame', sandbox: 'allow-scripts allow-forms allow-modals allow-downloads', allow: 'fullscreen', title: a.title })
@@ -267,6 +288,7 @@ async function viewer(id) {
   })
   const unserve = serve(frame, bridge, m => {
     if (m.canvi === 'open' && /^(https?|mailto):/.test(m.url)) return (link = String(m.url).slice(0, 2000)), drawBar()
+    if (m.canvi === 'saved') return saved(m)
     if (m.canvi === 'picked') {
       anchor = m.text
       railOpen = true
@@ -311,6 +333,9 @@ async function viewer(id) {
       $('span', { className: 'grow' }),
       here.map(l => $('span', { className: 'who', title: l + ' is here', textContent: l[0].toUpperCase() })),
       last && $('span', { className: 'dim', textContent: 'last published from ' + last }),
+      $('details', { className: 'pop' }, $('summary', { textContent: saving ? 'Saving…' : 'Save' }),
+        $('div', { className: 'sheet menu' }, ['PNG', 'PDF', 'Print'].map(k => $('button', { textContent: k, disabled: !!saving, onclick: () => saveAs(k.toLowerCase()) })),
+          !a.type && $('a', { href: `/api/a/${id}/f/index.html?v=${view.v}`, download: fileName() + '.html', textContent: 'HTML' }))),
       $('button', { className: railOpen ? 'on' : '', textContent: `Comments ${threads.filter(t => !t.data.resolved).length || ''}`, onclick: () => ((railOpen = !railOpen), drawBar(), drawRail()) }),
       a.role === 'owner' && $('button', { className: 'go', textContent: 'Share', onclick: share }))
     // A page cannot open links itself. The viewer sees where one leads, then decides.
@@ -318,6 +343,46 @@ async function viewer(id) {
       link && $('div', { className: 'linkbar' }, $('span', { className: 'dim', textContent: 'This page links to' }),
         $('a', { href: link, target: '_blank', rel: 'noopener noreferrer', textContent: link, onclick: () => setTimeout(() => ((link = ''), drawBar())) }),
         $('button', { textContent: 'Dismiss', onclick: () => ((link = ''), drawBar()) })))
+  }
+
+  // ---- save: the page draws itself as pictures; this side makes the file.
+  // A page answers only a question that was asked, and whatever it sends is
+  // decoded and drawn again here, so what is saved is a picture and nothing else.
+  const fileName = () => a.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'canvi'
+  const download = (blob, name) => {
+    const link = $('a', { href: URL.createObjectURL(blob), download: name })
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+  }
+  function saveAs(kind) {
+    post({ canvi: 'save', kind })
+    if (kind === 'print') return drawBar()
+    clearTimeout(saving?.timer)
+    saving = { kind, timer: setTimeout(() => saved({ error: 'the page did not answer' }), 90000) }
+    drawBar()
+  }
+  async function saved(m) {
+    if (!saving) return
+    const { kind, timer } = saving
+    clearTimeout(timer)
+    try {
+      if (m.error || !Array.isArray(m.pics) || !m.pics.length || !m.pics.every(p => p?.blob instanceof Blob && p.blob.size < 1e8)) throw new Error(String(m.error || 'the page sent no picture').slice(0, 200))
+      const pages = []
+      for (const p of m.pics.slice(0, 200)) {
+        const img = await createImageBitmap(p.blob), c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), g = c.getContext('2d')
+        if (kind === 'pdf') (g.fillStyle = '#fff'), g.fillRect(0, 0, c.width, c.height) // a JPEG has no see-through
+        g.drawImage(img, 0, 0)
+        pages.push({ px: c.width, py: c.height, w: Math.min(Math.max(+p.w || c.width, 16), 16384), blob: await new Promise(ok => c.toBlob(ok, kind === 'pdf' ? 'image/jpeg' : 'image/png', .92)) })
+      }
+      if (kind === 'pdf') download(pdf(pages), fileName() + '.pdf')
+      else pages.forEach((p, i) => download(p.blob, fileName() + (pages.length > 1 ? '-' + (i + 1) : '') + '.png'))
+    } catch (e) {
+      alert('Could not save this: ' + e.message)
+    }
+    saving = null
+    drawBar()
   }
 
   // ---- comments: documents in the _comments collection

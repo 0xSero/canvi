@@ -46,6 +46,12 @@ The page:
   that should not appear there with `.preview .toolbar { display: none }`.
 - The page runs with no origin: no cookies, `localStorage` or `sessionStorage`.
   To remember anything, use documents (below).
+- The viewer's Save menu turns the page into a PNG or a PDF, or prints it. It
+  takes the whole page as it stands. To choose what is saved, set
+  `canvi.pictures = kind => [elements]` (`kind` is `png` or `pdf`): each
+  element becomes one picture, or one page of the PDF.
+- On a phone people zoom with two fingers. Leave that on: no
+  `user-scalable=no`, and no `touch-action: none` on the whole page.
 - Make it work at phone width and in light and dark.
 
 ## Update what you published

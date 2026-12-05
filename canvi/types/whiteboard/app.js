@@ -111,16 +111,35 @@
     py = (view.clientHeight - (y1 - y0) * zoom) / 2 - y0 * zoom
     draw()
   }
+  const zoomBy = (k, cx, cy) => {
+    const z = Math.min(4, Math.max(0.1, zoom * k))
+    px = cx - (cx - px) * (z / zoom)
+    py = cy - (cy - py) * (z / zoom)
+    zoom = z
+    draw()
+  }
   view.addEventListener('wheel', e => {
     e.preventDefault()
-    if (e.ctrlKey || e.metaKey) {
-      const z = Math.min(4, Math.max(0.1, zoom * Math.exp(-e.deltaY * 0.002)))
-      px = e.offsetX - (e.offsetX - px) * (z / zoom)
-      py = e.offsetY - (e.offsetY - py) * (z / zoom)
-      zoom = z
-    } else { px -= e.deltaX; py -= e.deltaY }
-    draw()
+    if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-e.deltaY * 0.002), e.offsetX, e.offsetY)
+    else { px -= e.deltaX; py -= e.deltaY; draw() }
   }, { passive: false })
+  // Two fingers anywhere on the canvas move and scale it, as on a map. While
+  // they are down, nothing under them is dragged.
+  const fingers = new Map()
+  let grip, pinched
+  view.addEventListener('pointerdown', e => e.pointerType === 'touch' && (fingers.set(e.pointerId, e), fingers.size === 2 && (pinched = true), (grip = null)), true)
+  addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return
+    fingers.set(e.pointerId, e)
+    if (pinched) e.stopPropagation()
+    if (fingers.size !== 2) return
+    const [a, b] = [...fingers.values()], r = view.getBoundingClientRect()
+    const now = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }
+    if (grip) { px += now.x - grip.x; py += now.y - grip.y; zoomBy(now.d / grip.d, now.x, now.y) }
+    grip = now
+  }, true)
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { fingers.delete(e.pointerId); grip = null; pinched &&= fingers.size > 0 }, true)
+  canvi.pictures = () => [view] // Save takes the board as it stands
   view.onpointerdown = e => {
     const x0 = e.clientX - px, y0 = e.clientY - py
     const move = m => { px = m.clientX - x0; py = m.clientY - y0; draw() }
