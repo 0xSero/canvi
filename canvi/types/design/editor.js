@@ -346,7 +346,7 @@
         $('p', { textContent: 'Double-click the note to edit its text.' }), button('Delete note', del))
     } else {
       kids.push($('h4', { textContent: 'Canvas' }), field('Title', index.title, v => change(() => (index.title = v))),
-        $('p', { textContent: 'Click an element to select it, double-click to edit its text. Drag an artboard by its name. Scroll to pan, Ctrl+scroll to zoom.' }))
+        $('p', { textContent: 'Click an element to select it, double-click to edit its text. Drag an artboard by its name. Scroll to pan, Ctrl+scroll or two fingers to zoom.' }))
     }
     if (canEdit && selBoard) kids.push($('h4', { textContent: 'Add' }), $('div', { className: 'row' },
       button('Text', () => insert('<p style="margin: 0">Text</p>')),
@@ -404,6 +404,25 @@
     addEventListener('pointerup', up)
     select(null)
   })
+  // Two fingers anywhere on the canvas move and scale it, as on a map. While
+  // they are down, nothing under them is dragged.
+  const fingers = new Map()
+  let grip, pinched
+  view.addEventListener('pointerdown', e => e.pointerType === 'touch' && (fingers.set(e.pointerId, e), fingers.size === 2 && (pinched = true), (grip = null)), true)
+  addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return
+    fingers.set(e.pointerId, e)
+    if (pinched) e.stopPropagation()
+    if (fingers.size !== 2) return
+    const [a, b] = [...fingers.values()], r = view.getBoundingClientRect()
+    const now = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }
+    if (grip) { px += now.x - grip.x; py += now.y - grip.y; zoomBy(now.d / grip.d, now.x, now.y) }
+    grip = now
+  }, true)
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { fingers.delete(e.pointerId); grip = null; pinched &&= fingers.size > 0 }, true)
+  // What Save takes: the selected artboard, or else the canvas as it stands. A
+  // PDF with nothing selected holds every artboard, one to a page.
+  canvi.pictures = kind => (selBoard ? [boards.get(selBoard).host] : kind === 'pdf' ? index.order.map(n => boards.get(n).host) : [view])
   addEventListener('keydown', e => {
     if (editing) return void (e.key === 'Escape' && editing.blur())
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return

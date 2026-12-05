@@ -198,7 +198,7 @@ func (sv *Server) Handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		switch r.URL.Path {
-		case "/_/rt.js", "/_/kit.css", "/_/hanken.woff2": // what a page with no origin loads: the runtime, the look, its typeface
+		case "/_/rt.js", "/_/shot.js", "/_/kit.css", "/_/hanken.woff2": // what a page with no origin loads: the runtime, the picture maker, the look, its typeface
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		default:
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -547,9 +547,9 @@ func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 		inline = ""
 	}
 	h.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-downloads; default-src 'none'; "+
-		"script-src "+inline+own+" "+sv.url+"/_/rt.js"+cdn+"; "+
+		"script-src "+inline+own+" "+sv.url+"/_/rt.js "+sv.url+"/_/shot.js"+cdn+"; "+
 		"style-src 'unsafe-inline' "+own+" "+sv.url+"/_/kit.css https://fonts.googleapis.com; font-src data: "+own+" "+sv.url+"/_/hanken.woff2 https://fonts.gstatic.com; "+
-		"img-src data: blob: "+own+"; media-src data: blob: "+own+"; connect-src "+own+"; "+
+		"img-src data: blob: "+own+"; media-src data: blob: "+own+"; connect-src "+own+" "+sv.url+"/_/kit.css "+sv.url+"/_/hanken.woff2 https://fonts.googleapis.com https://fonts.gstatic.com; "+ // a page reads its own fonts to draw itself as a picture
 		"frame-src 'none'; form-action 'none'; webrtc 'block'; base-uri "+own+"; frame-ancestors "+sv.url)
 	if content {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")

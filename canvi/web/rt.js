@@ -3,7 +3,7 @@
 // the shell that frames it, which checks what the page declared and what the
 // viewer may do, then calls the API.
 (() => {
-  const off = { use: async () => null }
+  const off = { use: async () => null }, shot = new URL('shot.js', document.currentScript.src).href
   if (parent === window) return void (window.canvi = window.easel = window.claude = off)
 
   // The gallery shows each page small and read-only; a page can hide its controls there.
@@ -25,6 +25,7 @@
     if (m.canvi === 'event') listeners.forEach(f => f(m.event))
     if (m.canvi === 'pick') pick()
     if (m.canvi === 'show') show(m.text)
+    if (m.canvi === 'save') save(m.kind)
   })
   const on = (test, fire) => {
     const f = ev => test(ev) && fire(ev)
@@ -103,6 +104,34 @@
     e.preventDefault()
     parent.postMessage({ canvi: 'open', url: a.href }, '*')
   })
+
+  // ---- save: the shell asks for the page as pictures, or to print it. A page
+  // may name what its pictures are: canvi.pictures = kind => [elements].
+  async function save(kind) {
+    if (kind === 'print') return print()
+    try {
+      window.htmlToImage || await new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), { src: shot, onload: ok, onerror: () => fail(new Error('the picture maker did not load')) })))
+      const root = document.documentElement, pics = [], fontEmbedCSS = await htmlToImage.getFontEmbedCSS(root) // the typefaces, read once for all pictures
+      // What shows through an element is the nearest colour behind it.
+      const ground = el => {
+        for (let n = el; n; n = n.parentElement) {
+          const c = getComputedStyle(n).backgroundColor
+          if (!/^rgba\(.*, 0\)$|transparent/.test(c)) return c
+        }
+        return '#fff'
+      }
+      for (const el of window.canvi.pictures?.(kind) || [document.body]) {
+        const all = el === document.body, w = (all ? root.scrollWidth : el.offsetWidth) || 1, h = (all ? root.scrollHeight : el.offsetHeight) || 1
+        // Twice the size of the page, less where a phone could not hold the picture.
+        const draw = () => htmlToImage.toBlob(el, { width: w, height: h, fontEmbedCSS, backgroundColor: ground(el), pixelRatio: Math.min(2, Math.sqrt(16e6 / (w * h))), style: { margin: 0, transform: 'none', ...(!all && { position: 'static' }) } })
+        if (!pics.length && !/Chrom/.test(navigator.userAgent)) await draw() // Safari leaves images out of the first drawing it makes
+        pics.push({ blob: await draw(), w })
+      }
+      parent.postMessage({ canvi: 'saved', pics }, '*')
+    } catch (e) {
+      parent.postMessage({ canvi: 'saved', error: String(e?.message || e) }, '*')
+    }
+  }
 
   // ---- comment anchors: the shell asks for a click target, or to point at one
   const deepest = e => e.composedPath()[0]
