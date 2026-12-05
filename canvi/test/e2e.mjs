@@ -5,7 +5,7 @@
 //   go build -o canvi . && node test/e2e.mjs
 
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, symlinkSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, symlinkSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir, hostname } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -202,7 +202,8 @@ await test('artifact files are never rendered from the API, and content is sandb
   const csp = c.headers.get('content-security-policy')
   assert.match(csp, /^sandbox allow-scripts/)
   assert.doesNotMatch(csp, /allow-same-origin|allow-top-navigation|allow-popups/)
-  assert.match(csp, /connect-src http:\/\/127\.0\.0\.1:\d+\/c\/[^ ]+\/;/)
+  // a page reads its own files, and the fonts it shows (to draw itself when saved); nothing else
+  assert.match(csp, /connect-src http:\/\/127\.0\.0\.1:\d+\/c\/[^ ]+\/ http:\/\/127\.0\.0\.1:\d+\/_\/kit\.css http:\/\/127\.0\.0\.1:\d+\/_\/hanken\.woff2 https:\/\/fonts\.googleapis\.com https:\/\/fonts\.gstatic\.com;/)
   assert.equal((await fetch(url + src.replace(/\.[^./]+\/index/, '.AAAAAAAAAAAAAAAAAAAAAA/index'))).status, 404) // forged token
 })
 
@@ -937,6 +938,107 @@ await test('the shell: the sidebar filters and creates, items are previewed read
   const k = await browser.open(`${url}/a/${id}`)
   await k.waitForFrame(`getComputedStyle(document.body).backgroundColor === 'rgb(22, 22, 22)' && document.fonts.check('14px "Hanken Grotesk"') && [...document.fonts].some(f => f.status === 'loaded')`)
   await k.close()
+})
+
+await test('save: a page, an artboard and a whole canvas become PNG and PDF files; a page cannot hand the viewer a file of its choosing', async () => {
+  const dir = join(tmp, 'saved'), seen = new Set(), files = () => readdirSync(dir).filter(f => !f.endsWith('.crdownload'))
+  mkdirSync(dir)
+  const next = () => until('a saved file', async () => { // the next file to land, whole
+    const f = files().find(f => !seen.has(f))
+    return f && (seen.add(f), { name: f, bytes: readFileSync(join(dir, f)) })
+  }, 30000)
+  const pick = (p, k) => p.eval(`[...document.querySelectorAll('.top .sheet button')].find(b => b.textContent === '${k}').click()`)
+  const size = png => (assert.equal(png.toString('latin1', 1, 4), 'PNG'), [png.readUInt32BE(16), png.readUInt32BE(20)])
+  const pdfOf = b => { // a reader finds the table of objects where the file says it is
+    const t = b.toString('latin1')
+    assert.match(t, /^%PDF-1\.4\n[\s\S]*\/DCTDecode[\s\S]*%%EOF\n$/)
+    assert.equal(t.substr(+t.match(/startxref\n(\d+)/)[1], 4), 'xref')
+    return { pages: +t.match(/\/Count (\d+)/)[1], boxes: [...t.matchAll(/\/MediaBox\[0 0 ([\d.]+) ([\d.]+)\]/g)].map(m => [+m[1], +m[2]]) }
+  }
+  // The page is 900 tall, prints by its own rule, and can be told to answer a save with something that is no picture.
+  const id = idOf(canvi(['publish', file('poster.html', `<title>Poster one</title><body style="margin:0;background:#00aa66"><div style="height:900px"></div>
+    <script>print = () => (document.title = 'printed'); addEventListener('message', e => window.liar && e.data.canvi === 'save' && parent.postMessage({ canvi: 'saved', pics: [{ blob: new Blob(['MZ this is a program']), w: 10 }] }, '*'))</script>`)]))
+  const p = await browser.open(`${url}/a/${id}`)
+  await p.downloads(dir)
+  await p.waitForFrame(`document.readyState === 'complete'`)
+  await p.waitFor(`document.querySelector('.top .sheet a')?.getAttribute('href') === '/api/a/${id}/f/index.html?v=1' && document.querySelector('.top .sheet a').download === 'Poster-one.html'`) // the page as written
+  // unasked, a page saves nothing on the viewer's machine
+  await p.frame(`new Promise(ok => Object.assign(document.createElement('canvas'), { width: 4, height: 4 }).toBlob(blob => ok(parent.postMessage({ canvi: 'saved', pics: [{ blob, w: 4 }] }, '*'))))`)
+  await sleep(500)
+  assert.deepEqual(files(), [])
+  await pick(p, 'PNG')
+  const png = await next(), wide = await p.frame(`document.documentElement.scrollWidth`)
+  assert.equal(png.name, 'Poster-one.png')
+  assert.deepEqual(size(png.bytes), [wide * 2, 1800]) // the whole page, not the part on screen, at twice its size
+  assert.deepEqual(await p.eval(`createImageBitmap(new Blob([Uint8Array.from(atob('${png.bytes.toString('base64')}'), c => c.charCodeAt(0))])).then(i => { const g = new OffscreenCanvas(8, 8).getContext('2d'); g.drawImage(i, 0, 0); return [...g.getImageData(4, 4, 1, 1).data] })`), [0, 170, 102, 255])
+  await pick(p, 'PDF')
+  const one = await next()
+  assert.equal(one.name, 'Poster-one.pdf')
+  assert.deepEqual(pdfOf(one.bytes), { pages: 1, boxes: [[wide * .75, 675]] })
+  await pick(p, 'Print')
+  await p.waitForFrame(`document.title === 'printed'`)
+  await p.frame(`window.liar = true`)
+  await pick(p, 'PNG')
+  await p.until('the refusal', async () => p.logs.some(l => /dialog: Could not save this/.test(l)))
+  await sleep(1500) // the true picture arrives after the false one, and is no longer wanted
+  assert.deepEqual(files().sort(), ['Poster-one.pdf', 'Poster-one.png'])
+  await p.close()
+
+  // A canvas: the selected artboard at its own size, or every artboard as a page of a PDF.
+  const index = JSON.parse(canvi(['get', canvas, 'project/canvas.json'])), first = index.boards[index.order[0]]
+  const c = await browser.open(`${url}/a/${canvas}`)
+  await c.waitForFrame(`document.querySelectorAll('.board').length === ${index.order.length}`)
+  await c.frame(`(() => { document.querySelector('.label').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 })); dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) })()`)
+  await pick(c, 'PNG')
+  assert.deepEqual(size((await next()).bytes), [first.w * 2, first.h * 2])
+  await c.frame(`document.getElementById('view').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`) // click the empty canvas: nothing selected
+  await pick(c, 'PDF')
+  const all = pdfOf((await next()).bytes)
+  assert.equal(all.pages, index.order.length)
+  assert.deepEqual(all.boxes[0], [first.w * .75, first.h * .75])
+  await c.close()
+})
+
+await test('two fingers move and scale a canvas and a whiteboard, and drag nothing; a plain page zooms as the browser does', async () => {
+  const phone = async id => {
+    const p = await browser.open(`${url}/a/${id}`)
+    await p.resize(390, 800)
+    await p.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    await p.waitForFrame(`document.readyState === 'complete'`)
+    return p
+  }
+  const spread = async p => { // two fingers land 60 apart over the page and move to 240 apart
+    const at = d => [{ x: 195 - d, y: 420, id: 1 }, { x: 195 + d, y: 420, id: 2 }]
+    await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(30) })
+    for (let d = 40; d <= 120; d += 10) await p.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(d) }), await sleep(20)
+    await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  const scale = p => p.frame(`new DOMMatrix(document.getElementById('world').style.transform).a`)
+  const head = () => canvi(['log', canvas]).split('\n')[0]
+  const before = head(), c = await phone(canvas)
+  await c.waitForFrame(`document.querySelectorAll('.board').length > 2`)
+  const z0 = await scale(c)
+  await spread(c)
+  await c.until('the canvas to grow', async () => (await scale(c)) > z0 * 2.5)
+  assert.equal(await c.eval(`visualViewport.scale`), 1) // the canvas grew, not the page around it
+  await sleep(1200)
+  assert.equal(head(), before) // nothing under the fingers was moved or saved
+  await c.close()
+
+  const wb = idOf(canvi(['new', 'whiteboard', '--title', 'Pinch']))
+  canvi(['doc', 'set', wb, 'shapes/a', '{"kind":"box","x":0,"y":0,"w":180,"text":"A"}'])
+  const w = await phone(wb)
+  await w.waitForFrame(`document.querySelectorAll('.shape').length === 1`)
+  const w0 = await scale(w)
+  await spread(w)
+  await w.until('the board to grow', async () => (await scale(w)) > w0 * 2.5)
+  assert.equal(JSON.parse(canvi(['doc', 'get', wb, 'shapes/a'])).data.x, 0)
+  await w.close()
+
+  const plain = await phone(idOf(canvi(['publish', file('zoom.html', '<title>Zoom me</title><meta name="viewport" content="width=device-width"><h1>Small print</h1>')])))
+  await spread(plain)
+  await plain.waitFor(`visualViewport.scale > 2`)
+  await plain.close()
 })
 
 if (failed && cp) console.log('editor status: ' + (await status().catch(() => '?')) + '\nconsole:\n' + cp.logs.join('\n'))

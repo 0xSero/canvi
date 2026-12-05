@@ -36,8 +36,9 @@ artifacts layer on. A new type is a folder under `types/`.
     store.go    the nine things, on disk as files
     server.go   the HTTP API, access rules, and the sandbox headers
     cli.go      the command line, and `canvi node`
-    web/        the gallery and viewer (shell.js), the page runtime (rt.js), and
-                the look shared with the editors and any page that wants it (kit.css)
+    web/        the gallery and viewer (shell.js), the page runtime (rt.js), the
+                look shared with the editors and any page that wants it (kit.css),
+                and the library a page draws itself with when saved (shot.js)
     types/      built-in types: design, slides, doc, sheet, whiteboard
     SKILL.md    how an agent uses it (also printed by `canvi skill`)
     test/       end-to-end tests
@@ -117,6 +118,11 @@ the agent reads comments with `canvi comment ls`.
   storage, no access to the Canvi API or to other artifacts. Its policy allows
   network access only to its own files and a fixed list of script and font
   CDNs. It cannot navigate the tab, open windows or submit forms.
+- **Saving is the viewer's act.** For a PNG or a PDF the page draws itself,
+  inside its sandbox, and hands the drawing over. The viewer takes one only
+  after Save was pressed, decodes it as an image and draws it again, so the
+  file that lands is a picture under a name the viewer chose, whatever the
+  page sent.
 - **The only way out of the sandbox** is a message to the viewer, which
   allows only what the version declared (`--caps`), only on that artifact,
   with paths checked, and with the viewer's role enforced again by the server.
@@ -160,8 +166,8 @@ the agent reads comments with `canvi comment ls`.
   Give `edit` to people you would let write the page, and restore an earlier
   version if that changes.
 - "No network" has two gaps. A page may load scripts and fonts from the
-  allowed CDNs, and the address of such a request can carry whatever the page
-  could read. And Chromium ignores the policy that should block WebRTC, so a
+  allowed CDNs (and read the font files back, to draw itself when saved), and
+  such a request can carry whatever the page could read. And Chromium ignores the policy that should block WebRTC, so a
   page can also reach a peer that way. What a page can read is its own files,
   its artifact's documents and, if it declared `user`, the viewer's login.
 - Tagged devices and Funnel visitors have no user identity. They get the
@@ -201,7 +207,7 @@ Not tested: browsers other than Chromium, a real `tailscale serve` in front
 
     go build -o canvi . && node test/e2e.mjs      # needs Node 22+ and chromium
 
-There are no unit tests. Every one of the 46 tests starts the real server, drives it with
+There are no unit tests. Every one of the 49 tests starts the real server, drives it with
 the real command line as an agent would, and opens real pages in headless
 Chromium as a person would. Only the `t3` command is replaced by a stub.
 
@@ -209,5 +215,7 @@ Chromium as a person would. Only the `t3` command is replaced by a stub.
 
 - The typeface is Hanken Grotesk, by the Hanken Grotesk Project Authors, under
   the SIL Open Font License 1.1 (`web/OFL.txt`).
+- Pages are drawn as pictures by html-to-image, by W.Y. and contributors,
+  under the MIT License (`web/shot.js`, `web/shot.LICENSE.txt`).
 - The two built-in backgrounds come from the Local AI app: a photograph of
   clouds, and Michelangelo's *Creation of Adam* (c. 1512), a public-domain work.

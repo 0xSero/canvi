@@ -6,6 +6,7 @@
   const doc = document.getElementById('doc'), el = id => document.getElementById(id)
   if (!art) return void (doc.textContent = 'Open this document in Canvi.')
   document.head.append(Object.assign(document.createElement('base'), { href: 'project/' })) // img/x.png resolves inside project/
+  canvi.pictures = () => [doc] // Save takes the writing, without the bar
   const status = s => (el('status').textContent = s)
   const canEdit = (await user.me()).canEdit
   let version, clean = '', timer, chain = Promise.resolve()

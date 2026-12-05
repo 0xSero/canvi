@@ -23,6 +23,11 @@ your Tailscale identity is your login.
 - **Comments that reach the agent.** Point at something on the page, write a
   comment, press **Send to agent**. It arrives in the agent session that
   published the page, as that session's next turn.
+- **Save what you see.** Any item saves as a PNG or a PDF, prints, or downloads
+  as the HTML it was written in. On a design canvas that is the selected
+  artboard at full size, or every artboard as a page of one PDF.
+- **Works on a phone.** Two fingers move and scale a canvas or a whiteboard;
+  any other page zooms the way the browser does.
 - **Sharing by tailnet identity.** Everything is private until you share it,
   with the whole tailnet or with one person as viewer, commenter, interactor
   or editor.
@@ -111,7 +116,7 @@ remain are limits of the design, written down under
 
     cd canvi && go build -o canvi . && node test/e2e.mjs      # needs Node 22+ and chromium
 
-There are no unit tests. All 46 tests start the real server, drive it with the
+There are no unit tests. All 49 tests start the real server, drive it with the
 real command line as an agent would, and open real pages in headless Chromium
 as a person would. Only the `t3` command is replaced by a stub.
 
