@@ -6,7 +6,8 @@
 <title>Sheet</title>
 <link rel="stylesheet" href="/_/kit.css">
 <style>
-#bar { position: sticky; left: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar { position: sticky; left: 0; display: flex; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar > * { flex: none; }
 #hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid var(--line); padding: 5px 9px; min-width: 110px; height: 30px; text-align: left; white-space: pre; outline-offset: -2px; }

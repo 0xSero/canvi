@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="/_/kit.css">
 <style>
 body { background: var(--ground); }
-#bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar { position: sticky; top: 0; z-index: 2; display: flex; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar > * { flex: none; }
 #bar[hidden] { display: none; }
 #status { margin-left: auto; color: var(--muted); font-size: 12px; }
 #doc { max-width: 760px; min-height: 80vh; margin: 24px auto; padding: 56px 64px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; outline: none; overflow-wrap: anywhere; font-size: 16px; line-height: 1.65; }

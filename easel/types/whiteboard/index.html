@@ -8,7 +8,8 @@
 <style>
 html, body { height: 100%; }
 body { display: flex; flex-direction: column; background: var(--ground); }
-#bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar { display: flex; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+#bar > * { flex: none; }
 #hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 #view { flex: 1; position: relative; overflow: hidden; touch-action: none; cursor: grab; background-image: radial-gradient(rgba(255, 255, 255, .09) 1px, transparent 1px); background-size: 20px 20px; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
