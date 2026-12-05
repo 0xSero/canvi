@@ -3,7 +3,7 @@
 A design canvas is artboards laid out on a pan-and-zoom surface. A person edits
 them in the browser: click to select, double-click to retype text, change
 styles in the panel, drag artboards, add notes. You change the same files with
-`easel`. You write only under `project/`.
+`canvi`. You write only under `project/`.
 
 ## Files
 
@@ -59,19 +59,19 @@ Rules that matter:
 ## Making and changing a canvas
 
 ```
-easel new design --title "Onboarding"          # prints the id
+canvi new design --title "Onboarding"          # prints the id
 mkdir -p work/project && cd work               # write canvas.json and the artboards under project/
-easel publish . --id ID --msg "First two screens"
+canvi publish . --id ID --msg "First two screens"
 ```
 
-To revise: `easel get ID --dir work` first (people may have edited by hand),
-change files, then `easel publish work --id ID`. Files you do not send are
+To revise: `canvi get ID --dir work` first (people may have edited by hand),
+change files, then `canvi publish work --id ID`. Files you do not send are
 kept. To remove an artboard, pass `--rm project/Name.html` and publish a
 `canvas.json` without it. If the publish is refused because the canvas changed,
 pull again, redo your change on the new files, and publish again.
 
 "This one" in a request means what the person has selected:
-`easel doc get ID users/<their login>/view` gives the artboard and the text.
+`canvi doc get ID users/<their login>/view` gives the artboard and the text.
 
 Artboards from a claude.ai Design canvas (`.dc.html` files with an `<x-dc>`
 template) also display and edit here, as long as they are static. To bring

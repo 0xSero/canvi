@@ -10,7 +10,7 @@ import { join } from 'node:path'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export async function launch() {
-  const dir = mkdtempSync(join(tmpdir(), 'easel-chrome-'))
+  const dir = mkdtempSync(join(tmpdir(), 'canvi-chrome-'))
   const bin = process.env.CHROME || 'chromium'
   const proc = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' })
   const portFile = join(dir, 'DevToolsActivePort')

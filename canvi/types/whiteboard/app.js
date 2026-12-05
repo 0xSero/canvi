@@ -1,10 +1,10 @@
 // Whiteboard: notes, boxes, text and arrows on a pan-and-zoom surface. Every
 // shape is one document in the `shapes` collection, so several people can
-// move things at once and an agent draws with `easel doc`.
+// move things at once and an agent draws with `canvi doc`.
 (async () => {
   const $ = id => document.getElementById(id)
   const [db, user] = await Promise.all(['db', 'user'].map(n => claude.use(n)))
-  if (!db) return void document.body.append('Open this whiteboard in Easel.')
+  if (!db) return void document.body.append('Open this whiteboard in Canvi.')
   const view = $('view'), world = $('world'), col = db.collection('shapes')
   const can = ['interact', 'edit', 'owner'].includes((await user.me()).role)
   const shapes = new Map(), els = new Map() // id -> data, id -> element

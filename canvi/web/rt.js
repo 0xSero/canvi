@@ -1,10 +1,10 @@
-// Easel page runtime. The server puts this first in every artifact page.
+// Canvi page runtime. The server puts this first in every artifact page.
 // A page has no origin and no network; this is its only way out: messages to
 // the shell that frames it, which checks what the page declared and what the
 // viewer may do, then calls the API.
 (() => {
   const off = { use: async () => null }
-  if (parent === window) return void (window.easel = window.claude = off)
+  if (parent === window) return void (window.canvi = window.easel = window.claude = off)
 
   // The gallery shows each page small and read-only; a page can hide its controls there.
   if (location.search === '?preview') document.documentElement.classList.add('preview'), (document.documentElement.style.overflow = 'hidden')
@@ -12,19 +12,19 @@
   const pending = new Map(), listeners = new Set()
   const call = (cap, method, ...args) => new Promise((ok, fail) => {
     pending.set(++seq, [ok, fail])
-    parent.postMessage({ easel: 'call', id: seq, cap, method, args }, '*')
+    parent.postMessage({ canvi: 'call', id: seq, cap, method, args }, '*')
   })
   addEventListener('message', e => {
     const m = e.data
     if (e.source !== parent || !m) return
-    if (m.easel === 'reply' && pending.has(m.id)) {
+    if (m.canvi === 'reply' && pending.has(m.id)) {
       const [ok, fail] = pending.get(m.id)
       pending.delete(m.id)
       m.error ? fail(Object.assign(new Error(m.error.message), m.error)) : ok(m.result)
     }
-    if (m.easel === 'event') listeners.forEach(f => f(m.event))
-    if (m.easel === 'pick') pick()
-    if (m.easel === 'show') show(m.text)
+    if (m.canvi === 'event') listeners.forEach(f => f(m.event))
+    if (m.canvi === 'pick') pick()
+    if (m.canvi === 'show') show(m.text)
   })
   const on = (test, fire) => {
     const f = ev => test(ev) && fire(ev)
@@ -94,14 +94,14 @@
   }
   api.self = api.artifact
   const caps = Promise.race([call('sys', 'caps'), new Promise(r => setTimeout(r, 10000, []))]).catch(() => [])
-  window.easel = window.claude = { use: async name => ((await caps).includes(name) && api[name]) || null }
+  window.canvi = window.easel = window.claude = { use: async name => ((await caps).includes(name) && api[name]) || null }
 
   // ---- links out: a page cannot navigate anywhere, so the shell offers the link to the viewer
   addEventListener('click', e => {
     const a = e.composedPath().find(n => n.tagName === 'A' && n.href)
     if (!a || e.defaultPrevented || a.isContentEditable || !/^(https?|mailto):/.test(a.href) || a.href.startsWith(location.href.replace(/[^/]*$/, ''))) return
     e.preventDefault()
-    parent.postMessage({ easel: 'open', url: a.href }, '*')
+    parent.postMessage({ canvi: 'open', url: a.href }, '*')
   })
 
   // ---- comment anchors: the shell asks for a click target, or to point at one
@@ -113,7 +113,7 @@
     addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation(); style.remove()
       const el = deepest(e)
-      parent.postMessage({ easel: 'picked', text: (el.innerText || el.textContent || el.alt || '').trim().slice(0, 120) }, '*')
+      parent.postMessage({ canvi: 'picked', text: (el.innerText || el.textContent || el.alt || '').trim().slice(0, 120) }, '*')
     }, { capture: true, once: true })
   }
   function show(text) {

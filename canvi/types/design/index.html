@@ -32,11 +32,29 @@ body { display: grid; grid-template: auto 1fr / 1fr 260px; background: var(--gro
 .field select { width: 100%; min-width: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); }
 .field textarea { font: 12px ui-monospace, monospace; resize: vertical; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
-body.play { grid-template-columns: 1fr 0; } body.play #panel { display: none; }
-body.play #view { cursor: default; } body.play .label, body.play .note { cursor: default; }
-body.readonly #add-board, body.readonly #add-note, body.readonly #play { display: none; }
+body.readonly { grid-template-columns: 1fr 0; } body.readonly #panel { display: none; }
+body.readonly #add-board, body.readonly #add-note { display: none; }
+body.readonly .surface { cursor: pointer; } body.readonly .label, body.readonly .note { cursor: default; }
+/* Labels stay 12px on screen at any zoom; each has a play button. */
+.label { max-width: 100%; font-size: calc(12px / var(--z, 1)); display: flex; align-items: center; gap: .4em; }
+.label span { overflow: hidden; text-overflow: ellipsis; }
+.label .go { all: unset; display: inline-grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%; color: var(--ground); background: var(--accent); cursor: pointer; font-size: inherit; }
+.label .go svg { width: .9em; height: .9em; }
+@media (hover: hover) { .board:not(:hover) .go { opacity: 0; } }
+/* Play */
+#player { position: fixed; inset: 0; z-index: 20; display: grid; grid-template-rows: auto 1fr; background: #0b0c0e; color: #e8e8ea; }
+#player[hidden] { display: none; }
+#phud { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+#phud button { flex: none; min-width: 40px; height: 40px; padding: 0 10px; border-radius: 8px; color: inherit; background: transparent; box-shadow: none; }
+#phud button:disabled { opacity: .3; }
+#phud button:not(:disabled):hover { background: rgba(255,255,255,.08); }
+#p-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; text-align: center; }
+#p-count { flex: none; font-size: 12px; color: #9a9aa2; min-width: 3.5em; text-align: center; }
+#stage { position: relative; overflow: hidden; touch-action: pan-y; }
+#stage .frame { position: absolute; left: 50%; top: 50%; transform-origin: 50% 50%; box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: hidden; }
+:fullscreen #phud { position: absolute; z-index: 1; top: 0; left: 0; right: 0; opacity: 0; transition: opacity .2s; } :fullscreen #phud:hover { opacity: 1; } :fullscreen #player { grid-template-rows: 1fr; }
 @media (max-width: 720px) { body { grid-template: auto 1fr auto / 1fr; } #bar { grid-column: 1; } #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 40vh; } #panel:has(> p:last-child) { display: none; } }
-.preview #bar, .preview #panel { display: none; } .preview body { grid-template-columns: 1fr 0; } .preview #view { grid-row: 2; }
+.preview #bar, .preview #panel, .preview .go { display: none; } .preview body { grid-template-columns: 1fr 0; } .preview #view { grid-row: 2; }
 </style>
 </head>
 <body>
@@ -51,6 +69,17 @@ body.readonly #add-board, body.readonly #add-note, body.readonly #play { display
 </div>
 <div id="view"><div id="world"></div><div id="pick" hidden></div></div>
 <aside id="panel"></aside>
+<div id="player" hidden>
+  <div id="phud">
+    <button id="p-close" title="Close (Esc)" aria-label="Close">✕</button>
+    <button id="p-back" title="Back (Backspace)" aria-label="Back">↩</button>
+    <span id="p-title"></span>
+    <button id="p-prev" title="Previous (←)" aria-label="Previous">‹</button>
+    <span id="p-count"></span>
+    <button id="p-next" title="Next (→)" aria-label="Next">›</button>
+  </div>
+  <div id="stage"></div>
+</div>
 <script src="editor.js"></script>
 </body>
 </html>
