@@ -4,7 +4,7 @@
 (async () => {
   const [art, user] = await Promise.all(['artifact', 'user'].map(n => claude.use(n)))
   const doc = document.getElementById('doc'), el = id => document.getElementById(id)
-  if (!art) return void (doc.textContent = 'Open this document in Easel.')
+  if (!art) return void (doc.textContent = 'Open this document in Canvi.')
   document.head.append(Object.assign(document.createElement('base'), { href: 'project/' })) // img/x.png resolves inside project/
   const status = s => (el('status').textContent = s)
   const canEdit = (await user.me()).canEdit

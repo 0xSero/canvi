@@ -48,15 +48,15 @@ Rules that matter:
 - A link to another slide file is followed while presenting.
 
 ```
-easel new slides --title "Q4 review"          # prints the id
+canvi new slides --title "Q4 review"          # prints the id
 mkdir -p deck/project                          # write canvas.json and the slides there
-easel publish deck --id ID --msg "First draft"
+canvi publish deck --id ID --msg "First draft"
 ```
 
-To revise: `easel get ID --dir deck` first (people edit by hand), change the
-files, `easel publish deck --id ID`. To remove a slide pass
+To revise: `canvi get ID --dir deck` first (people edit by hand), change the
+files, `canvi publish deck --id ID`. To remove a slide pass
 `--rm project/NN-name.html` and publish a `canvas.json` without it. If the
 publish is refused because the deck changed, pull again and redo your change.
 
 "This slide" means what the person selected:
-`easel doc get ID users/<their login>/view`.
+`canvi doc get ID users/<their login>/view`.

@@ -1,10 +1,10 @@
-# Easel
+# Canvi
 
 A canvas for a tailnet. Agents publish pages; people open them in a browser,
 comment, and edit design canvases by hand; comments go back to the agent
 session that published. One binary, one folder of data, no dependencies.
 
-    easel publish report.html        ->  https://easel.<tailnet>.ts.net/a/k3f9x2…
+    canvi publish report.html        ->  https://canvi.<tailnet>.ts.net/a/k3f9x2…
 
 ## How it is put together
 
@@ -35,70 +35,70 @@ artifacts layer on. A new type is a folder under `types/`.
 
     store.go    the nine things, on disk as files
     server.go   the HTTP API, access rules, and the sandbox headers
-    cli.go      the command line, and `easel node`
+    cli.go      the command line, and `canvi node`
     web/        the gallery and viewer (shell.js), the page runtime (rt.js), and
                 the look shared with the editors and any page that wants it (kit.css)
     types/      built-in types: design, slides, doc, sheet, whiteboard
-    SKILL.md    how an agent uses it (also printed by `easel skill`)
+    SKILL.md    how an agent uses it (also printed by `canvi skill`)
     test/       end-to-end tests
 
 ## Run it
 
-    go build -o easel .                       # Go 1.25+, standard library only
+    go build -o canvi .                       # Go 1.25+, standard library only
 
 On the machine that will host it:
 
-    easel serve --url https://HOST.TAILNET.ts.net:8443        # listens on 127.0.0.1:7070
+    canvi serve --url https://HOST.TAILNET.ts.net:8443        # listens on 127.0.0.1:7070
     tailscale serve --bg --https=8443 http://127.0.0.1:7070
 
 `../deploy.sh` does all of this for the machines it names: it builds for
 Linux and macOS, copies the binary, installs the skill and the canvas rule in
-every agent harness it finds, and runs `easel` and `easel node` as user
+every agent harness it finds, and runs `canvi` and `canvi node` as user
 services.
 
-Data lives in `~/.local/share/easel`. Back it up by copying the folder.
+Data lives in `~/.local/share/canvi`. Back it up by copying the folder.
 
 On every machine where agents run:
 
-    install easel somewhere on PATH
-    mkdir -p ~/.config/easel && echo https://HOST.TAILNET.ts.net:8443 > ~/.config/easel/url
-    easel doctor                              # checks the server, your identity, and t3
-    easel node                                # run as a user service: delivers comments to T3 threads
+    install canvi somewhere on PATH
+    mkdir -p ~/.config/canvi && echo https://HOST.TAILNET.ts.net:8443 > ~/.config/canvi/url
+    canvi doctor                              # checks the server, your identity, and t3
+    canvi node                                # run as a user service: delivers comments to T3 threads
 
 Teach agents about it with the skill, which is the same text for all of them.
 `~/.agents/skills` is the folder most harnesses read (Codex, Gemini, Cursor,
 opencode, Amp, Kimi, Qwen, Crush); Claude Code, pi, Hermes and Droid read
 their own (`~/.claude`, `~/.pi/agent`, `~/.hermes`, `~/.factory`):
 
-    mkdir -p ~/.agents/skills/easel && easel skill > ~/.agents/skills/easel/SKILL.md
-    mkdir -p ~/.claude/skills/easel && easel skill > ~/.claude/skills/easel/SKILL.md
+    mkdir -p ~/.agents/skills/canvi && canvi skill > ~/.agents/skills/canvi/SKILL.md
+    mkdir -p ~/.claude/skills/canvi && canvi skill > ~/.claude/skills/canvi/SKILL.md
 
-A skill is read only when an agent thinks it applies. To make Easel the canvas
+A skill is read only when an agent thinks it applies. To make Canvi the canvas
 every time, including in a harness that has a canvas of its own, put the rule
 in the instructions file the harness reads at the start of each session
 (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`,
 `~/.config/opencode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.factory/AGENTS.md`):
 
-> Easel is the canvas on this tailnet. Whenever something should be shown,
-> shared or published as a page, publish it with the `easel` command and give
+> Canvi is the canvas on this tailnet. Whenever something should be shown,
+> shared or published as a page, publish it with the `canvi` command and give
 > the person the link. Do not publish to any other hosted canvas unless the
-> person names that service. The `easel` skill says how; `easel skill` prints it.
+> person names that service. The `canvi` skill says how; `canvi skill` prints it.
 
 ## How it works with T3 Code
 
-- An agent in a T3 thread runs `easel publish`. The command reads
+- An agent in a T3 thread runs `canvi publish`. The command reads
   `T3CODE_THREAD_ID` and records (machine, thread, who published) on the
   artifact.
 - The agent opens the URL beside the thread with T3's `preview_open`.
 - A person comments in the viewer and presses **Send to agent**.
-- `easel node` on the machine that published sees the event and runs
+- `canvi node` on the machine that published sees the event and runs
   `t3 thread send <thread> -`, so the comment is that thread's next turn. It
   delivers only to threads its own person published from, tries three times,
   and marks the thread if T3 could not be reached so it can be sent again.
 - The agent changes the page, replies, resolves. The open page updates itself.
 
 Any other harness works the same way up to the last step: without a T3 thread
-the agent reads comments with `easel comment ls`.
+the agent reads comments with `canvi comment ls`.
 
 ## Security
 
@@ -114,7 +114,7 @@ the agent reads comments with `easel comment ls`.
   artifact is shared with; only editors see where its agent runs.
 - **A published page is untrusted code.** It is served with
   `Content-Security-Policy: sandbox`, so it has no origin: no cookies, no
-  storage, no access to the Easel API or to other artifacts. Its policy allows
+  storage, no access to the Canvi API or to other artifacts. Its policy allows
   network access only to its own files and a fixed list of script and font
   CDNs. It cannot navigate the tab, open windows or submit forms.
 - **The only way out of the sandbox** is a message to the viewer, which
@@ -166,7 +166,7 @@ the agent reads comments with `easel comment ls`.
   its artifact's documents and, if it declared `user`, the viewer's login.
 - Tagged devices and Funnel visitors have no user identity. They get the
   gallery's own files (which hold nothing private) and 401 from everything else.
-- `easel node` runs the `t3` it finds on `PATH`. Keep that path yours.
+- `canvi node` runs the `t3` it finds on `PATH`. Keep that path yours.
 - There are no quotas beyond per-file (16 MB), per-version (512 files) and
   per-document (1 MB) limits, and five minutes to send a request.
 
@@ -187,7 +187,7 @@ role. What they found, and what changed:
 | Markup planted by a co-editor ran in the design, slides and doc editors with the viewer's rights | no inline script in typed artifacts; `project/` is inert as a page |
 | A gallery preview could take the keyboard | it is switched off the moment it does |
 | A malformed comment stopped the viewer from opening | the shape is enforced, and the viewer skips what it cannot read |
-| The event stream told everyone about deletions, replayed old values, and let another site fake presence | each is filtered by what the caller may read now; presence only from Easel's own pages |
+| The event stream told everyone about deletions, replayed old values, and let another site fake presence | each is filtered by what the caller may read now; presence only from Canvi's own pages |
 | A viewer could read the sharing list and the agent's machine and thread | shown to the owner and to editors only |
 | The command line published hidden folders, wrote pulled files outside the target folder, read without bound, printed terminal escapes, and spoke plain http | all five closed |
 | No deadline on uploads, answers cacheable, the shell served once without its policy, broken JSON accepted | deadline and `no-store` added, the stray route removed, bad input refused |
@@ -199,7 +199,7 @@ Not tested: browsers other than Chromium, a real `tailscale serve` in front
 
 ## Tests
 
-    go build -o easel . && node test/e2e.mjs      # needs Node 22+ and chromium
+    go build -o canvi . && node test/e2e.mjs      # needs Node 22+ and chromium
 
 There are no unit tests. Every one of the 46 tests starts the real server, drives it with
 the real command line as an agent would, and opens real pages in headless

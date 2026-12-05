@@ -1,4 +1,4 @@
-// Easel shell: the gallery and the viewer. It uses only the public API, and
+// Canvi shell: the gallery and the viewer. It uses only the public API, and
 // it is the gatekeeper between an artifact's page and that API.
 
 const $ = (tag, props = {}, ...kids) => {
@@ -24,7 +24,7 @@ setInterval(guard, 250)
 
 async function api(method, path, body) {
   const res = await fetch('/api' + path, {
-    method, headers: { 'X-Easel': '1', ...(body && { 'Content-Type': 'application/json' }) },
+    method, headers: { 'X-Canvi': '1', ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
   })
   const data = await res.json().catch(() => ({}))
@@ -44,7 +44,7 @@ let me, stop = () => {}
 
 // ---- the look, remembered by this browser: the sidebar and the picture across the top of the list
 
-const keep = (k, v) => { try { return v === undefined ? localStorage.getItem('easel.' + k) : localStorage.setItem('easel.' + k, v) } catch {} }
+const keep = (k, v) => { try { return v === undefined ? localStorage.getItem('canvi.' + k) : localStorage.setItem('canvi.' + k, v) } catch {} }
 const PICS = { clouds: '/_/clouds.webp', fresco: '/_/fresco.webp' }
 const phone = () => innerWidth <= 720
 let shut = phone() || keep('side') === '0'
@@ -100,7 +100,7 @@ async function drawSide(current) {
   const link = (href, on, text, count) => $('a', { href, className: on ? 'on' : '', onclick: nav }, $('span', { textContent: text }), count != null && $('span', { className: 'dim', textContent: count }))
   const filters = [['', 'All', list.length], ['page', 'Pages', list.filter(a => !a.type).length], ...types.map(t => [t.id, t.title, list.filter(a => a.type === t.id).length])]
   fill(side,
-    $('div', { className: 'brand' }, $('a', { className: 'logo', href: '/', onclick: nav }, $('i'), 'Easel'), toggle()),
+    $('div', { className: 'brand' }, $('a', { className: 'logo', href: '/', onclick: nav }, $('i'), 'Canvi'), toggle()),
     $('details', { className: 'pop' }, $('summary', { className: 'go', textContent: 'New' }),
       $('div', { className: 'sheet' }, name, $('div', { className: 'menu' }, types.map(t => $('button', { textContent: t.title, onclick: async () =>
         go('/a/' + (await api('POST', '/a', { title: name.value.trim() || 'Untitled ' + t.title.toLowerCase(), type: t.id })).artifact.id) }))))),
@@ -176,8 +176,8 @@ function serve(frame, bridge, other = () => {}) {
   const onMessage = async e => {
     const m = e.data
     if (e.source !== frame.contentWindow || !m) return
-    if (m.easel !== 'call') return other(m)
-    const reply = r => frame.contentWindow?.postMessage({ easel: 'reply', id: m.id, ...r }, '*')
+    if (m.canvi !== 'call') return other(m)
+    const reply = r => frame.contentWindow?.postMessage({ canvi: 'reply', id: m.id, ...r }, '*')
     const fn = bridge[m.cap]?.[m.method]
     if (!fn || (m.cap !== 'sys' && !bridge.sys.caps().includes(m.cap))) return reply({ error: { code: 'not_declared', message: `this page did not declare ${m.cap}` } })
     if (m.cap === 'db' && !/^[A-Za-z0-9]/.test(String(m.args?.[0]))) return reply({ error: { code: 'read_only_path', message: 'pages cannot touch system collections' } })
@@ -194,7 +194,7 @@ function serve(frame, bridge, other = () => {}) {
 // ---- gallery
 
 function gallery({ list, label, filter }) {
-  document.title = 'Easel'
+  document.title = 'Canvi'
   const shown = list.filter(a => !filter || kind(a) === filter), stops = []
   // Each item is shown as itself: its page, small, alive, and unable to change anything.
   const preview = a => {
@@ -212,7 +212,7 @@ function gallery({ list, label, filter }) {
       preview(a),
       $('b', { textContent: a.title }),
       $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner}` })))),
-    !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: easel publish page.html' })))
+    !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' })))
 }
 
 // ---- viewer
@@ -266,8 +266,8 @@ async function viewer(id) {
     live: () => void (live = true),
   })
   const unserve = serve(frame, bridge, m => {
-    if (m.easel === 'open' && /^(https?|mailto):/.test(m.url)) return (link = String(m.url).slice(0, 2000)), drawBar()
-    if (m.easel === 'picked') {
+    if (m.canvi === 'open' && /^(https?|mailto):/.test(m.url)) return (link = String(m.url).slice(0, 2000)), drawBar()
+    if (m.canvi === 'picked') {
       anchor = m.text
       railOpen = true
       drawRail()
@@ -280,14 +280,14 @@ async function viewer(id) {
     if (ev.type === 'delete') return go('/')
     if (ev.type === 'here') return (here = ev.data.filter(l => l !== me.login)), drawBar()
     if (ev.type === 'doc' && ev.data.path.startsWith('_comments/')) return loadThreads()
-    if (ev.type === 'doc') return post({ easel: 'event', event: ev })
+    if (ev.type === 'doc') return post({ canvi: 'event', event: ev })
     a = await api('GET', '/a/' + id)
     if (ev.type !== 'version') return drawBar()
     versions = await api('GET', `/a/${id}/v`)
     drawBar()
     if (view.v !== view.head) return // looking at an old version: leave it alone
     view.head = view.v = a.head
-    if (live) post({ easel: 'event', event: ev })
+    if (live) post({ canvi: 'event', event: ev })
     else if (!own.has(a.head)) load()
   }
   stop = () => {
@@ -298,7 +298,7 @@ async function viewer(id) {
   function drawBar() {
     if (!view) return // an event can arrive before the first load has finished
     const old = view.v !== a.head
-    document.title = a.title + ' · Easel'
+    document.title = a.title + ' · Canvi'
     const last = versions[0]?.actor?.host
     if (document.activeElement !== title) Object.assign(title, { value: a.title, size: Math.max(4, a.title.length), readOnly: !canEdit() })
     fill(tools,
@@ -332,7 +332,7 @@ async function viewer(id) {
         anchor && $('blockquote', { textContent: anchor }),
         box,
         $('div', { className: 'row' },
-          $('button', { textContent: anchor ? 'Pick again' : 'Point at something', onclick: () => post({ easel: 'pick' }) }),
+          $('button', { textContent: anchor ? 'Pick again' : 'Point at something', onclick: () => post({ canvi: 'pick' }) }),
           $('span', { className: 'grow' }),
           $('button', { className: 'go', textContent: 'Comment', onclick: async () => {
             if (!box.value.trim()) return
@@ -344,7 +344,7 @@ async function viewer(id) {
         const d = t.data, reply = $('input', { placeholder: 'Reply…' })
         const state = { requested: 'Waiting for the agent’s machine', delivered: 'Sent to the agent', failed: 'The agent’s machine could not deliver this. Send it again.' }[d.agent]
         return $('div', { className: 'thread' + (d.resolved ? ' done' : '') },
-          d.anchor?.text && $('blockquote', { textContent: d.anchor.text, title: 'Show in page', onclick: () => post({ easel: 'show', text: d.anchor.text }) }),
+          d.anchor?.text && $('blockquote', { textContent: d.anchor.text, title: 'Show in page', onclick: () => post({ canvi: 'show', text: d.anchor.text }) }),
           d.msgs.map(m => $('p', {}, $('b', { textContent: (m.agent ? 'Agent via ' : '') + String(m.by).split('@')[0] + ' ' }), String(m.text))),
           state && $('span', { className: 'dim', textContent: state }),
           !d.resolved && $('div', { className: 'row' }, reply,

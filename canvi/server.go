@@ -38,7 +38,7 @@ var rank = map[string]int{"view": 1, "comment": 2, "interact": 3, "edit": 4, "ow
 
 type Server struct {
 	st   *Store
-	url  string // public base URL, e.g. https://easel.example.ts.net
+	url  string // public base URL, e.g. https://canvi.example.ts.net
 	addr string // the loopback address it listens on
 	dev  string // fixed identity for local development and tests
 }
@@ -118,7 +118,7 @@ func (sv *Server) api(min int, h func(http.ResponseWriter, *http.Request, *ctx))
 		if r.Method != "GET" {
 			// Browsers attach Origin to cross-site writes and cannot add a
 			// custom header without a preflight this server never grants.
-			if o := r.Header.Get("Origin"); r.Header.Get("X-Easel") != "1" || (o != "" && o != sv.url) {
+			if o := r.Header.Get("Origin"); (r.Header.Get("X-Canvi") != "1" && r.Header.Get("X-Easel") != "1") || (o != "" && o != sv.url) {
 				fail(w, 403, "cross-site write refused")
 				return
 			}
@@ -128,7 +128,7 @@ func (sv *Server) api(min int, h func(http.ResponseWriter, *http.Request, *ctx))
 		w.Header().Set("Cache-Control", "no-store")
 		// Where an agent published from. It becomes an argument to a command on
 		// that machine, so it is a plain name or nothing.
-		json.Unmarshal([]byte(r.Header.Get("X-Easel-Actor")), &c.actor)
+		json.Unmarshal([]byte(r.Header.Get("X-Canvi-Actor")), &c.actor)
 		for _, v := range c.actor {
 			if v != "" && !nameRe.MatchString(v) {
 				fail(w, 400, "the actor header holds plain names")
@@ -811,14 +811,14 @@ func (sv *Server) seedTypes() error {
 		}
 		m, err := sv.st.Meta(id)
 		if err != nil {
-			m = &Meta{ID: id, Title: strings.ToUpper(id[:1]) + id[1:], Owner: "easel", Access: "tailnet", Type: "type"}
+			m = &Meta{ID: id, Title: strings.ToUpper(id[:1]) + id[1:], Owner: "canvi", Access: "tailnet", Type: "type"}
 			if err := sv.st.Create(m); err != nil {
 				return err
 			}
 		}
 		if old, _ := sv.st.Version(id, m.Head); old.Base != layer || fmt.Sprint(old.Files) != fmt.Sprint(put) {
 			caps := []string{"artifact", "db", "user"}
-			if _, err := sv.st.Commit(id, Commit{Base: -1, Put: put, Layer: layer, Caps: caps, By: "easel", Msg: "Built-in type"}); err != nil {
+			if _, err := sv.st.Commit(id, Commit{Base: -1, Put: put, Layer: layer, Caps: caps, By: "canvi", Msg: "Built-in type"}); err != nil {
 				return err
 			}
 		}
@@ -839,6 +839,6 @@ func serve(dir, addr, url, dev string) error {
 	if err := sv.seedTypes(); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "easel: serving %s on %s (data in %s)\n", sv.url, addr, dir)
+	fmt.Fprintf(os.Stderr, "canvi: serving %s on %s (data in %s)\n", sv.url, addr, dir)
 	return (&http.Server{Addr: addr, Handler: sv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe()
 }
