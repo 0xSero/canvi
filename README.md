@@ -28,6 +28,9 @@ your Tailscale identity is your login.
   artboard at full size, or every artboard as a page of one PDF.
 - **Works on a phone.** Two fingers move and scale a canvas or a whiteboard;
   any other page zooms the way the browser does.
+- **A cover of your own.** The picture across the top of the gallery is one of
+  two built in or one you add, which stays in your browser. **Move the
+  picture** in the Cover menu lets you drag and zoom it to choose what shows.
 - **Sharing by tailnet identity.** Everything is private until you share it,
   with the whole tailnet or with one person as viewer, commenter, interactor
   or editor.
