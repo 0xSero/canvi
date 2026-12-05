@@ -47,11 +47,18 @@ let me, stop = () => {}
 const keep = (k, v) => { try { return v === undefined ? localStorage.getItem('canvi.' + k) : localStorage.setItem('canvi.' + k, v) } catch {} }
 const PICS = { clouds: '/_/clouds.webp', fresco: '/_/fresco.webp' }
 const phone = () => innerWidth <= 720
+// What of each picture shows: across %, down %, zoom. Set by hand in the cover's "Move".
+const spot = pic => (keep('at.' + pic) || '50 42 1').split(' ').map(Number), natural = new Image()
+let moving = false
 let shut = phone() || keep('side') === '0'
 matchMedia('(max-width: 720px)').addEventListener('change', e => e.matches && ((shut = true), paint()))
 function paint() {
-  const pic = keep('pic') ?? 'clouds', url = pic === 'own' ? keep('own') : PICS[pic]
+  const pic = keep('pic') ?? 'clouds', url = pic === 'own' ? keep('own') : PICS[pic], [x, y, z] = spot(pic)
+  if (natural.getAttribute('src') !== (url || '')) natural.src = url || ''
   document.documentElement.style.setProperty('--pic', url ? `url("${url}")` : 'none')
+  document.documentElement.style.setProperty('--at', `${x}% ${y}%`)
+  document.documentElement.style.setProperty('--zoom', z)
+  document.querySelector('.cover')?.classList.toggle('moving', moving)
   document.documentElement.dataset.pic = url ? pic : 'none'
   document.documentElement.dataset.tone = keep('tone') || 'gray'
   side.parentNode.classList.toggle('shut', shut)
@@ -87,7 +94,46 @@ function backdrop(open) {
     $('div', { className: 'sheet' },
       $('div', { className: 'tiles' }, tile('none', 'None'), tile('clouds', 'Clouds', PICS.clouds), tile('fresco', 'Fresco', PICS.fresco), own && tile('own', 'Your picture', own),
         $('button', { className: 'tile', title: 'Use a picture of your own', textContent: 'Add', onclick: () => file.click() }), file),
-      $('label', { className: 'check' }, $('input', { type: 'checkbox', checked: (keep('tone') || 'gray') === 'gray', onchange: e => (keep('tone', e.target.checked ? 'gray' : 'color'), paint()) }), 'Black and white')))
+      $('label', { className: 'check' }, $('input', { type: 'checkbox', checked: (keep('tone') || 'gray') === 'gray', onchange: e => (keep('tone', e.target.checked ? 'gray' : 'color'), paint()) }), 'Black and white'),
+      $('button', { className: 'move', textContent: 'Move the picture', onclick: () => ((moving = true), (el.open = false), phone() && (shut = true), document.querySelector('.cover') ? paint() : go('/')) })))
+  return el
+}
+
+// The picture across the top of the list. While it is being moved, a drag slides
+// it and the wheel or two fingers scale it; where it is left is kept per picture.
+function cover() {
+  const pts = new Map()
+  const move = (dx, dy, k = 1, cx = 0, cy = 0) => {
+    const pic = document.documentElement.dataset.pic, [x, y, z] = spot(pic), box = [el.clientWidth, el.clientHeight], nat = [natural.naturalWidth, natural.naturalHeight]
+    if (!nat[0]) return
+    const fit = Math.max(box[0] / nat[0], box[1] / nat[1]), z2 = Math.min(5, Math.max(1, z * k))
+    const to = [x, y].map((v, i) => { // each way: where the picture's edge is now, where the move puts it, and that as a share of what hangs over
+      const w = nat[i] * fit, edge = -v / 100 * (w * z - box[i]), c = [cx, cy][i], over = w * z2 - box[i]
+      return over > .5 ? Math.min(100, Math.max(0, (c - (c - edge) * z2 / z + [dx, dy][i]) / -over * 100)) : v
+    })
+    keep('at.' + pic, [...to, z2].map(n => +n.toFixed(2)).join(' '))
+    paint()
+  }
+  const drop = e => pts.delete(e.pointerId)
+  const el = $('div', { className: 'cover' + (moving ? ' moving' : ''), onpointerup: drop, onpointercancel: drop,
+    onpointerdown: e => moving && !e.target.closest('button') && (el.setPointerCapture(e.pointerId), pts.set(e.pointerId, e)),
+    onpointermove: e => {
+      const was = pts.get(e.pointerId), o = [...pts.values()].find(p => p.pointerId !== e.pointerId), r = el.getBoundingClientRect()
+      if (!was) return
+      const far = p => Math.hypot(p.clientX - o.clientX, p.clientY - o.clientY), dx = e.clientX - was.clientX, dy = e.clientY - was.clientY
+      o ? move(dx / 2, dy / 2, far(e) / (far(was) || 1), (e.clientX + o.clientX) / 2 - r.left, (e.clientY + o.clientY) / 2 - r.top) : move(dx, dy)
+      pts.set(e.pointerId, e)
+    },
+    onwheel: e => {
+      if (!moving) return
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      move(0, 0, Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top)
+    } },
+    $('i'),
+    $('div', { className: 'bar' }, $('span', { textContent: 'Drag to move. Scroll or pinch to zoom.' }),
+      $('button', { textContent: 'Reset', onclick: () => (keep('at.' + document.documentElement.dataset.pic, ''), paint()) }),
+      $('button', { className: 'go', textContent: 'Done', onclick: () => ((moving = false), paint()) })))
   return el
 }
 
@@ -206,7 +252,7 @@ function gallery({ list, label, filter }) {
   }
   stop = () => stops.forEach(f => f())
   fill(main, $('main', { className: 'list' },
-    $('div', { className: 'cover' }),
+    cover(),
     $('header', {}, toggle(), $('h1', { textContent: label }), $('span', { className: 'dim', textContent: shown.length || '' })),
     $('div', { className: 'items' }, shown.map(a => $('a', { className: 'item', href: '/a/' + a.id, onclick: nav },
       preview(a),

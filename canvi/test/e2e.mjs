@@ -897,12 +897,14 @@ await test('a link out of a page is offered to the viewer, not followed', async 
   await p.close()
 })
 
-await test('the shell: the sidebar filters and creates, items are previewed read-only, the cover is remembered, a page can wear the same look', async () => {
+await test('the shell: the sidebar filters and creates, items are previewed read-only, the cover is moved, scaled and remembered, a page can wear the same look', async () => {
   canvi(['publish', file('grab.html', '<title>Grabber</title><input id="i"><script>setInterval(() => i.focus(), 30)</script>')])
   const p = await browser.open(url + '/')
   await p.waitFor(`document.querySelectorAll('.item').length > 3`)
   // A preview that takes the keyboard is switched off, and what is typed next reaches the gallery.
-  await p.waitFor(`(() => { const it = [...document.querySelectorAll('.item')].find(a => a.textContent.includes('Grabber')); return it && !it.querySelector('iframe') })()`)
+  // (Chromium 158 no longer lets such a frame take it at all, so the wait is for the page to have had its chance.)
+  await p.waitFor(`(() => { const it = [...document.querySelectorAll('.item')].find(a => a.textContent.includes('Grabber')), f = it?.querySelector('iframe'); return it && (!f || f.classList.contains('in')) })()`)
+  await sleep(800)
   await p.eval(`(window.keys = '', addEventListener('keydown', e => (keys += e.key)))`)
   for (const k of 'canvi') await p.key(k)
   assert.equal(await p.eval(`keys + ':' + document.activeElement.tagName`), 'canvi:BODY')
@@ -912,9 +914,23 @@ await test('the shell: the sidebar filters and creates, items are previewed read
   await p.waitForFrame(`document.querySelectorAll('tbody tr').length > 0 && getComputedStyle(document.getElementById('bar')).display === 'none'`)
   await p.frame(`void canvi.use('db').then(db => db.collection('rows').doc('x').set({ a: 'from a preview' })).catch(e => (window.refused = e.code))`)
   await p.waitForFrame(`window.refused === 'not_writer'`)
-  const picture = `getComputedStyle(document.querySelector('.cover')).backgroundImage.includes('fresco.webp')`
+  const picture = `getComputedStyle(document.querySelector('.cover i')).backgroundImage.includes('fresco.webp')`
   await p.eval(`document.querySelector('.tile[title=Fresco]').click()`)
   await p.waitFor(picture)
+  // "Move the picture": a drag slides it and the wheel scales it, and only until Done
+  const mouse = (type, y, more) => p.send('Input.dispatchMouseEvent', { type, x: 700, y, button: 'left', buttons: 1, ...more })
+  const drag = async () => { await mouse('mousePressed', 100); await mouse('mouseMoved', 160); await mouse('mouseReleased', 160) }
+  const spot = () => p.eval(`(localStorage.getItem('canvi.at.fresco') || '50 42 1') + ' ' + new DOMMatrix(getComputedStyle(document.querySelector('.cover i')).transform).a.toFixed(1) + ' ' + (document.querySelector('.cover').offsetHeight > 250)`)
+  await drag()
+  assert.equal(await spot(), '50 42 1 1.0 true') // not until asked
+  await p.eval(`document.querySelector('.move').click()`)
+  await p.until('the picture to slide down', async () => (await drag(), (await spot()).split(' ')[1] < 30))
+  await mouse('mouseWheel', 100, { deltaX: 0, deltaY: -200 })
+  await p.until('the picture to grow', async () => (await spot()).split(' ')[2] > 1.5)
+  await p.eval(`[...document.querySelectorAll('.cover button')].find(b => b.textContent === 'Done').click()`)
+  const left = await spot()
+  await drag()
+  assert.equal(await spot(), left)
   await p.eval(`document.querySelector('.check input').click()`) // colour instead of black and white
   await p.waitFor(`document.documentElement.dataset.tone === 'color'`)
   await p.eval(`document.querySelector('.side .toggle').click()`) // hide the sidebar
@@ -922,11 +938,12 @@ await test('the shell: the sidebar filters and creates, items are previewed read
   await p.eval(`location.reload()`)
   await p.waitFor(`!!document.querySelector('.side .sheet input') && !!document.querySelector('.cover') && ${picture}`)
   assert.equal(await p.eval(`document.documentElement.dataset.tone + ' ' + getComputedStyle(document.querySelector('.side')).display`), 'color none') // both remembered
+  assert.equal(await spot(), left) // and so is the part of the picture chosen
   await p.eval(`document.querySelector('.main .toggle').click()`)
   await p.waitFor(`getComputedStyle(document.querySelector('.side')).display !== 'none'`)
   // a picture of one's own is scaled down and kept in this browser only
   await p.eval(`(() => { const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 600 }); c.getContext('2d').fillRect(0, 0, 2400, 600); c.toBlob(b => { const dt = new DataTransfer(); dt.items.add(new File([b], 'mine.png', { type: 'image/png' })); const f = document.querySelector('.side input[type=file]'); f.files = dt.files; f.dispatchEvent(new Event('change')) }) })()`)
-  await p.waitFor(`getComputedStyle(document.querySelector('.cover')).backgroundImage.startsWith('url("data:image/jpeg') && !!document.querySelector('.tile[title="Your picture"].on')`)
+  await p.waitFor(`getComputedStyle(document.querySelector('.cover i')).backgroundImage.startsWith('url("data:image/jpeg') && !!document.querySelector('.tile[title="Your picture"].on')`)
   await p.eval(`document.querySelector('.tile[title=Fresco]').click()`)
   await p.eval(`document.querySelector('.side .sheet input').value = 'Made by hand'; [...document.querySelectorAll('.side .sheet button')].find(b => b.textContent === 'Whiteboard').click()`)
   await p.waitFor(`location.pathname.startsWith('/a/') && document.querySelector('.title')?.value === 'Made by hand'`)
