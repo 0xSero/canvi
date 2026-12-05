@@ -1,4 +1,4 @@
-/* Easel's look: the tokens, the typeface and the plain controls. The shell and
+/* Canvi's look: the tokens, the typeface and the plain controls. The shell and
    the built-in editors use it, and any published page may link /_/kit.css to
    match. One ink on warm near-black: no colour accent. */
 @font-face { font-family: "Hanken Grotesk"; src: url(hanken.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }

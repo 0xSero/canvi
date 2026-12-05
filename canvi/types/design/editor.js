@@ -4,7 +4,7 @@
 // sits, plus notes) and one HTML fragment per artboard. This editor is itself
 // just a page. It reads those files, lets a person change them, and writes
 // them back as a new version through the artifact capability. An agent
-// changes the same files with `easel publish`; both sides merge by file.
+// changes the same files with `canvi publish`; both sides merge by file.
 
 (async () => {
   const $ = (tag, props = {}, ...kids) => {
@@ -13,7 +13,7 @@
     return el
   }
   const [art, db, user] = await Promise.all(['artifact', 'db', 'user'].map(n => claude.use(n)))
-  if (!art) return void document.body.append('Open this canvas in Easel to use the editor.')
+  if (!art) return void document.body.append('Open this canvas in Canvi to use the editor.')
   document.head.append($('base', { href: 'project/' })) // artboard URLs resolve inside project/
 
   const view = document.getElementById('view'), world = document.getElementById('world')
@@ -23,13 +23,14 @@
   const text = path => fetch(path, { cache: 'no-store' }).then(r => (r.ok ? r.text() : null))
   const status = s => (statusEl.textContent = s)
   const BASE = ':host{display:block;background:#fff;color:#111;font:16px/1.4 system-ui,sans-serif;text-align:left;overflow:hidden}'
+  const PLAY = '<svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></svg>'
   const BLANK = '<div style="padding: 32px; display: flex; flex-direction: column; gap: 12px">\n<h1 style="margin: 0; font-size: 32px">Heading</h1>\n<p style="margin: 0">A line of text.</p>\n</div>\n'
 
   let index, base, version
   const boards = new Map() // file name -> { el, label, host, root, pre, post, hash, dirty, rev }
   const removed = new Set()
   let sel = null, selBoard = null, selNote = null, editing = null
-  let play = !canEdit, deck = false, zoom = 1, px = 60, py = 80, undo = [], timer
+  let deck = false, zoom = 1, px = 60, py = 80, undo = [], timer
 
   // ---- files <-> DOM
 
@@ -40,7 +41,8 @@
   function mount(name, src) {
     let b = boards.get(name)
     if (!b) {
-      b = { label: $('div', { className: 'label' }), host: $('div', { className: 'surface' }), rev: 0 }
+      b = { name: $('span'), host: $('div', { className: 'surface' }), rev: 0 }
+      b.label = $('div', { className: 'label' }, b.name, $('button', { className: 'go', title: 'Play from here', ariaLabel: 'Play from here', onpointerdown: e => e.stopPropagation(), onclick: () => playFrom(name), innerHTML: PLAY }))
       b.el = $('div', { className: 'board' }, b.label, b.host)
       b.root = b.host.attachShadow({ mode: 'open' })
       world.append(b.el)
@@ -77,18 +79,19 @@
       if (!f) { b.el.remove(); boards.delete(name); continue }
       Object.assign(b.el.style, { left: f.x + 'px', top: f.y + 'px', zIndex: index.order.indexOf(name) })
       Object.assign(b.host.style, { width: f.w + 'px', height: f.h + 'px' })
-      b.label.textContent = f.title || name.replace(/(\.dc)?\.html$/, '')
+      b.name.textContent = f.title || name.replace(/(\.dc)?\.html$/, '')
     }
     world.querySelectorAll('.note').forEach(n => n.remove())
     for (const [id, n] of Object.entries(index.notes)) {
       const el = $('div', { className: 'note ' + (n.kind === 'title1' ? 'title1' : 'sticky ' + (n.fill || 'yellow')), textContent: n.text })
       Object.assign(el.style, { left: n.x + 'px', top: n.y + 'px', width: n.kind === 'title1' ? '' : (n.w || 220) + 'px' })
       el.onpointerdown = e => drag(e, n, () => select(null, null, id))
-      el.ondblclick = () => canEdit && !play && type(el, () => change(() => (n.text = el.innerText)))
+      el.ondblclick = () => canEdit && type(el, () => change(() => (n.text = el.innerText)))
       el.dataset.id = id
       world.append(el)
     }
     world.style.transform = `translate(${px}px,${py}px) scale(${zoom})`
+    world.style.setProperty('--z', zoom) // labels keep their size on screen at any zoom
     document.getElementById('zoom').textContent = Math.round(zoom * 100) + '%'
     document.title = index.title || 'Design'
   }
@@ -224,19 +227,19 @@
       e.preventDefault() // a link must never navigate the editor away
       const path = e.composedPath(), el = path[0].nodeType === 1 ? path[0] : path[1]
       const link = path.find(n => n.tagName === 'A')?.getAttribute('href')
-      if (play) return void (link && boards.has(link.replace(/^\.\//, '')) && focus(link.replace(/^\.\//, '')))
+      if (!canEdit) return void playFrom(name) // a viewer clicks a wireframe to play it
       if (editing !== el) select(el === b.host ? null : el, name)
     })
     b.host.addEventListener('dblclick', e => {
       const el = e.composedPath()[0]
-      if (!canEdit || play || el === b.host || el.nodeType !== 1 || el.tagName === 'IMG') return
+      if (!canEdit || el === b.host || el.nodeType !== 1 || el.tagName === 'IMG') return
       undo.push({ index: norm(index), name, html: b.root.innerHTML })
       type(el, () => touch(name))
     })
   }
 
   function drag(e, pos, onClick) {
-    if (e.button || play || editing) return
+    if (e.button || editing) return
     e.stopPropagation()
     const x0 = e.clientX, y0 = e.clientY, ox = pos.x, oy = pos.y
     let moved = false
@@ -333,7 +336,7 @@
         field('Title', f.title, v => change(() => (f.title = v))),
         field('Width', f.w, v => change(() => (f.w = Math.max(40, +v || f.w))), 'number'),
         field('Height', f.h, v => change(() => (f.h = Math.max(40, +v || f.h))), 'number'),
-        $('div', { className: 'row' }, button('Show', () => focus(selBoard)), button('Delete artboard', del)))
+        $('div', { className: 'row' }, button('Show', () => focus(selBoard)), button('Play', () => playFrom(selBoard)), button('Delete artboard', del)))
     } else if (n) {
       kids.push($('h4', { textContent: 'Note' }),
         $('label', { className: 'field' }, $('span', { textContent: 'Kind' }), $('select', { onchange: e => change(() => (e.target.value ? (n.kind = 'title1') : delete n.kind)) },
@@ -374,14 +377,12 @@
     if (!fs.length) return
     const x0 = Math.min(...fs.map(f => f.x)), y0 = Math.min(...fs.map(f => f.y)) - 30
     const x1 = Math.max(...fs.map(f => f.x + f.w)), y1 = Math.max(...fs.map(f => f.y + f.h))
-    zoom = Math.min(play ? 4 : 1, (view.clientWidth - 80) / (x1 - x0), (view.clientHeight - 80) / (y1 - y0))
+    zoom = Math.min(1, (view.clientWidth - 80) / (x1 - x0), (view.clientHeight - 80) / (y1 - y0))
     px = (view.clientWidth - (x1 - x0) * zoom) / 2 - x0 * zoom
     py = (view.clientHeight - (y1 - y0) * zoom) / 2 - y0 * zoom
     layout()
   }
-  const focus = name => ((shown = name), fit([name]))
-  let shown // in Play, the arrow keys step through the artboards in order
-  const step = d => d && focus(index.order[Math.min(index.order.length - 1, Math.max(0, index.order.indexOf(shown) + d))])
+  const focus = name => fit([name])
   const zoomBy = (k, cx = view.clientWidth / 2, cy = view.clientHeight / 2) => {
     const z = Math.min(4, Math.max(0.05, zoom * k))
     px = cx - (cx - px) * (z / zoom)
@@ -406,7 +407,11 @@
   addEventListener('keydown', e => {
     if (editing) return void (e.key === 'Escape' && editing.blur())
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
-    if (play) return void step(/^(ArrowRight|ArrowDown|PageDown| )$/.test(e.key) ? 1 : /^(ArrowLeft|ArrowUp|PageUp)$/.test(e.key) ? -1 : 0)
+    if (cur) {
+      if (e.key === 'Escape') return stop()
+      if (e.key === 'Backspace') return back()
+      return void step(/^(ArrowRight|ArrowDown|PageDown| )$/.test(e.key) ? 1 : /^(ArrowLeft|ArrowUp|PageUp)$/.test(e.key) ? -1 : 0)
+    }
     if (e.key === 'Escape') select(sel?.parentElement, sel?.parentElement && selBoard)
     if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit) del()
     if (e.key === 'z' && (e.ctrlKey || e.metaKey) && undo.length) {
@@ -429,28 +434,92 @@
     requestAnimationFrame(outline)
   })()
 
-  addEventListener('resize', () => play && shown && focus(shown)) // going full screen, or turning a phone
+  // ---- Play: one artboard at a time, filling the screen, its links clickable,
+  // as a prototype. Started from an artboard's ▶, from Play (the selected
+  // artboard, else the first), or by a viewer clicking any artboard.
+  const player = document.getElementById('player'), stage = document.getElementById('stage')
+  let cur = null, trail = [], shownHost = null
+  function playFrom(name) {
+    if (!boards.has(name)) return
+    if (editing) editing.blur()
+    trail = []
+    cur = null
+    player.hidden = false
+    document.body.classList.add('playing')
+    if (deck) document.documentElement.requestFullscreen?.().catch(() => {})
+    show(name)
+  }
+  function stop() {
+    cur = null
+    player.hidden = true
+    document.body.classList.remove('playing')
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  }
+  function show(name, going = 'on') {
+    if (going === 'on' && cur && cur !== name) trail.push(cur)
+    cur = name
+    const host = $('div', { className: 'frame' }), root = host.attachShadow({ mode: 'open' })
+    root.innerHTML = boards.get(name).root.innerHTML + `<style data-fixed>:host(.hint) a[href]{outline:2px solid rgba(70,120,255,.85);outline-offset:2px;border-radius:2px}</style>`
+    root.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'))
+    host.addEventListener('click', e => {
+      e.preventDefault()
+      const href = e.composedPath().find(n => n.tagName === 'A')?.getAttribute('href')
+      const to = href && href.replace(/^\.\//, '').split('#')[0]
+      if (to && boards.has(to)) return show(to)
+      if (href && /^https?:/.test(href)) return void open(href, '_blank', 'noopener')
+      host.classList.remove('hint') // like Figma: a click on nothing shows where the links are
+      void host.offsetWidth
+      host.classList.add('hint')
+      clearTimeout(show.t)
+      show.t = setTimeout(() => host.classList.remove('hint'), 700)
+    })
+    stage.replaceChildren(host)
+    shownHost = host
+    place()
+    const i = index.order.indexOf(name)
+    document.getElementById('p-title').textContent = index.boards[name].title || name.replace(/(\.dc)?\.html$/, '')
+    document.getElementById('p-count').textContent = `${i + 1} / ${index.order.length}`
+    document.getElementById('p-back').disabled = !trail.length
+    document.getElementById('p-prev').disabled = i <= 0
+    document.getElementById('p-next').disabled = i >= index.order.length - 1
+  }
+  function place() { // the artboard at the largest size that fits, centred
+    if (!cur || !shownHost) return
+    const f = index.boards[cur], pad = innerWidth <= 720 ? 0 : 32
+    const k = Math.min((stage.clientWidth - pad * 2) / f.w, (stage.clientHeight - pad * 2) / f.h)
+    Object.assign(shownHost.style, { width: f.w + 'px', height: f.h + 'px', transform: `translate(-50%,-50%) scale(${k})` })
+  }
+  const back = () => trail.length && show(trail.pop(), 'back')
+  const step = d => {
+    const i = index.order.indexOf(cur), to = index.order[Math.min(index.order.length - 1, Math.max(0, i + d))]
+    if (d && to !== cur) show(to)
+  }
+  { // a swipe sideways steps, as on a phone's photo viewer
+    let x0 = null
+    stage.addEventListener('pointerdown', e => (x0 = e.clientX))
+    stage.addEventListener('pointerup', e => {
+      const dx = x0 == null ? 0 : e.clientX - x0
+      x0 = null
+      if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1)
+    })
+  }
+  document.getElementById('p-close').onclick = stop
+  document.getElementById('p-back').onclick = back
+  document.getElementById('p-prev').onclick = () => step(-1)
+  document.getElementById('p-next').onclick = () => step(1)
+  addEventListener('resize', place) // going full screen, or turning a phone
+  document.addEventListener('fullscreenchange', () => !document.fullscreenElement && deck && cur && stop())
   document.getElementById('add-board').onclick = addBoard
   document.getElementById('add-note').onclick = addNote
   document.getElementById('fit').onclick = () => fit()
   document.getElementById('in').onclick = () => zoomBy(1.25)
   document.getElementById('out').onclick = () => zoomBy(0.8)
   const playBtn = document.getElementById('play')
-  playBtn.onclick = () => {
-    play = !play || !canEdit
-    document.body.classList.toggle('play', play)
-    playBtn.textContent = play ? 'Stop' : deck ? 'Present' : 'Play'
-    const start = selBoard || index.order[0]
-    select(null)
-    if (play && deck) document.documentElement.requestFullscreen?.().catch(() => {})
-    else if (document.fullscreenElement) document.exitFullscreen()
-    requestAnimationFrame(() => (play && deck && start ? focus(start) : fit()))
-  }
-  document.body.classList.toggle('play', play)
+  playBtn.onclick = () => playFrom(selBoard || index.order[0])
   document.body.classList.toggle('readonly', !canEdit)
 
   await load()
-  if (deck) { document.getElementById('add-board').textContent = 'Add slide'; playBtn.textContent = play ? 'Stop' : 'Present' }
+  if (deck) { document.getElementById('add-board').textContent = 'Add slide'; playBtn.textContent = 'Present' }
   props()
   status(canEdit ? 'Saved · v' + version : 'View only · v' + version)
 })()

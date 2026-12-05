@@ -150,7 +150,7 @@ Name rules: `.dc.html` suffix; each path segment starts `[A-Za-z0-9_]`, then tho
 What I published and read back (byte-identical):
 ```json
 {"v":3,"createdOnFiles":{"v":1,"at":"2026-12-04T11:48:00Z"},
- "title":"Easel research canvas","launch":{"view":"canvas"},"pages":[],
+ "title":"Canvi research canvas","launch":{"view":"canvas"},"pages":[],
  "boards":{
   "Main.dc.html":{"x":0,"y":0,"w":480,"h":320,"title":"Lamp card"},
   "details.dc.html":{"x":560,"y":0,"w":480,"h":320,"title":"Lamp details","is_interactive":true},

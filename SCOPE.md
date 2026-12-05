@@ -1,14 +1,14 @@
-# Easel: a self-hosted canvas for the tailnet
+# Canvi: a self-hosted canvas for the tailnet
 
-> **Status, 2026-12-04:** this was the plan. What was built is in `easel/README.md`, which wins where they differ.
+> **Status, 2026-12-04:** this was the plan. What was built is in `canvi/README.md`, which wins where they differ.
 > Changed while building: files on disk instead of SQLite; identity from `tailscale serve` headers instead of an
 > embedded tailnet node; command line plus skill instead of an MCP adapter; design artboards as static HTML in
 > shadow roots instead of one iframe each. Deployed with `deploy.sh`; types built: design, slides, doc, sheet, whiteboard.
 
 
-Working name: **Easel**. A self-hosted equivalent of the claude.ai canvas (Artifacts) that lives on the tailnet, is driven from T3 Code threads, and is built from a small set of primitives that agents can use directly.
+Working name: **Canvi**. A self-hosted equivalent of the claude.ai canvas (Artifacts) that lives on the tailnet, is driven from T3 Code threads, and is built from a small set of primitives that agents can use directly.
 
-Mockups: [mockups/easel-mockups.html](mockups/easel-mockups.html) (eight screens, opens in any browser).
+Mockups: [mockups/canvi-mockups.html](mockups/canvi-mockups.html) (eight screens, opens in any browser).
 
 **Revision 2.** Changes from the first draft:
 
@@ -74,17 +74,17 @@ Mockups: [mockups/easel-mockups.html](mockups/easel-mockups.html) (eight screens
 
 ### The loop
 
-1. **Publish.** The agent runs `easel publish`. The command reads `T3CODE_THREAD_ID` and the hostname, uploads blobs, creates a version and moves the ref. The version's author records user, machine, thread and provider.
+1. **Publish.** The agent runs `canvi publish`. The command reads `T3CODE_THREAD_ID` and the hostname, uploads blobs, creates a version and moves the ref. The version's author records user, machine, thread and provider.
 2. **Show.** The command prints the URL. In T3 the agent then calls `preview_open` with it, so the artifact sits beside the thread. That is the canvas beside chat.
 3. **React.** The kernel appends an event. Open viewers reload.
 4. **Comment.** A person comments in the viewer and presses Send to agent. That is a doc change.
 5. **Route.** A subscription created at publish time matches. Its sink is `t3-thread` with the machine and thread id from step 1.
-6. **Deliver.** `easel node`, a small service on that machine, receives the event and runs `t3 thread send` locally. The message carries the artifact address, thread id and the comment text marked as data.
+6. **Deliver.** `canvi node`, a small service on that machine, receives the event and runs `t3 thread send` locally. The message carries the artifact address, thread id and the comment text marked as data.
 7. **Answer.** The agent edits, republishes, replies and resolves. Back to step 3.
 
 ### What T3 replaces
 
-- **Chat.** T3 threads, on desktop and on the phone through T3's own remote access. Easel builds no chat UI.
+- **Chat.** T3 threads, on desktop and on the phone through T3's own remote access. Canvi builds no chat UI.
 - **Starting work from the gallery.** A "New" action calls `t3 thread start` through the node service.
 - **Pages that drive agents.** A `t3` port lets a granted page send a message to its publishing thread and, with an output schema, get structured data back.
 
@@ -96,15 +96,15 @@ Mockups: [mockups/easel-mockups.html](mockups/easel-mockups.html) (eight screens
 
 ## 4. Agent surface
 
-One binary, `easel`, on every machine.
+One binary, `canvi`, on every machine.
 
 | Layer | What it is | Why |
 |---|---|---|
 | HTTP API | The primitives over HTTPS | The only source of truth |
-| `easel` CLI | `publish`, `read`, `list`, `comments`, `db`, plus the raw primitives (`blob`, `version`, `ref`, `doc`, `events`, `sub`, `grant`) | Every provider has a shell, so every provider can use it |
-| `easel mcp` | Local stdio MCP adapter exposing `Artifact`, `ArtifactComments` and `ArtifactData` with the same shapes as this session's tools | It must run locally: publishing takes file paths, and only a local process can read them and see the thread id |
+| `canvi` CLI | `publish`, `read`, `list`, `comments`, `db`, plus the raw primitives (`blob`, `version`, `ref`, `doc`, `events`, `sub`, `grant`) | Every provider has a shell, so every provider can use it |
+| `canvi mcp` | Local stdio MCP adapter exposing `Artifact`, `ArtifactComments` and `ArtifactData` with the same shapes as this session's tools | It must run locally: publishing takes file paths, and only a local process can read them and see the thread id |
 | Skill and instructions | The page contract and the publish-then-preview habit, as a Claude skill and an `AGENTS.md` block for the others | Agents produce pages that fit the viewer without being told each time |
-| `easel node` | Per-machine service: delivers events to T3 threads, starts threads, hosts machine-local ports (project files, local models) | The only way back into a loopback-only T3 server |
+| `canvi node` | Per-machine service: delivers events to T3 threads, starts threads, hosts machine-local ports (project files, local models) | The only way back into a loopback-only T3 server |
 
 Principals: a request is identified by tailnet user and machine (from Tailscale), plus a session the CLI declares (T3 thread id, provider). On a single-user tailnet the declared session is trusted. Anyone signed in as a different tailnet user gets only the roles they were granted.
 
@@ -124,15 +124,15 @@ Principals: a request is identified by tailnet user and machine (from Tailscale)
 
 - **Conformance tests per primitive**, run against the HTTP API: blob integrity, ref compare-and-swap under contention, doc version pins, event ordering and cursor resume, grant checks at every role.
 - **Loop test:** publish from a thread, comment through the API, assert the thread wakes and a new version lands. Run per provider and per machine.
-- **`easel doctor`** on each machine: tailnet reachability, identity as the server sees it, CLI and server versions, MCP adapter registered per provider, node service running, a wake round trip to a scratch thread.
+- **`canvi doctor`** on each machine: tailnet reachability, identity as the server sees it, CLI and server versions, MCP adapter registered per provider, node service running, a wake round trip to a scratch thread.
 - **Parity suite:** each row of the feature tables below gets one test named after it.
 
 ## 7. Architecture
 
 - **One Go binary** for server, CLI, MCP adapter and node service. It cross-compiles to the x86 machines, the arm64 Sparks and the Macs, with no runtime to install. This replaces the first draft's TypeScript server.
-- **Own tailnet identity.** The server joins the tailnet as a node named `easel` through Tailscale's embedded library. That gives the address `https://easel.tailadb2c1.ts.net`, automatic certificates, and the caller's user and machine on every request. It needs one approval when the node first joins.
+- **Own tailnet identity.** The server joins the tailnet as a node named `canvi` through Tailscale's embedded library. That gives the address `https://canvi.tailadb2c1.ts.net`, automatic certificates, and the caller's user and machine on every request. It needs one approval when the node first joins.
 - **Storage:** SQLite for versions, refs, docs, events, grants and subscriptions. Blobs on disk by hash. Backup is one directory.
-- **Host:** `sero-omarchy`, data on `/mnt/nvx/easel`.
+- **Host:** `sero-omarchy`, data on `/mnt/nvx/canvi`.
 - **Shell and page runtime:** TypeScript in the browser, calling the public API only.
 - **Content frame:** each artifact renders in a sandboxed frame with a strict CSP (script CDN allow-list, no other network). The runtime bridges `claude.use()` to the shell, which checks grants and calls the API.
 - **Origin isolation:** a `ts.net` name has no wildcard subdomains, so v1 uses an opaque-origin sandbox with server-backed storage per artifact and viewer. A domain you own with a wildcard record gives true per-artifact origins.
@@ -178,8 +178,8 @@ Pages call `claude.use(name)` and get a namespace or `null`, so pages written fo
 | `downloads`, `permissions` | Browser, Grant | 3 |
 | `sample`: ask a model | Port to the Claude API or a local model server | 3 |
 | `mcp`: call MCP tools | Port to MCP servers registered on the host or a machine | 4 |
-| `files`: read project files | Port on `easel node` | 4 |
-| `t3` (Easel addition): message the publishing thread | Port on `easel node` | 4 |
+| `files`: read project files | Port on `canvi node` | 4 |
+| `t3` (Canvi addition): message the publishing thread | Port on `canvi node` | 4 |
 | `tts`, `dictation` | Port to local speech models | 6 |
 | `desktop` | Installable web app only | 6 |
 
@@ -211,7 +211,7 @@ Sizes are relative: S, M, L, XL.
 | Phase | Delivers | Size |
 |---|---|---|
 | 0. Kernel | The nine primitives, the HTTP API, a bare viewer route, conformance tests | L |
-| 1. Agent wiring | `easel` CLI, MCP adapter, skill, `easel node`, subscriptions to T3 threads, `easel doctor`, the loop test on every machine | L |
+| 1. Agent wiring | `canvi` CLI, MCP adapter, skill, `canvi node`, subscriptions to T3 threads, `canvi doctor`, the loop test on every machine | L |
 | 2. Shell | Gallery, viewer, versions, comments, sharing, built on the public API only | L |
 | 3. Runtime | `claude.use()` and the capabilities that map to primitives, plus `sample` | XL |
 | 4. Composition | Cross-artifact files and embeds, artifact-to-artifact grants, type system, `mcp`, `files` and `t3` ports | L |
@@ -229,4 +229,4 @@ After phase 1 an agent in any T3 thread on any machine can publish, see the page
 | Per-artifact origins | Opaque sandbox with server-backed storage | Wildcard domain you own |
 | Model behind `sample` | Claude API by default, local model server selectable per artifact | Local only |
 | First type editor | Whiteboard | Design |
-| Name | Easel | Anything else; it appears in the URL and the command |
+| Name | Canvi | Anything else; it appears in the URL and the command |

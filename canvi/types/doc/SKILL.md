@@ -19,16 +19,16 @@ person types in the browser; you publish the same file.
 - Images go under `project/img/` and are referenced as `img/name.png`.
 
 ```
-easel new doc --title "Cluster move"           # prints the id
+canvi new doc --title "Cluster move"           # prints the id
 mkdir -p work/project                           # write work/project/doc.html
-easel publish work --id ID --msg "First draft"
+canvi publish work --id ID --msg "First draft"
 ```
 
-To revise: `easel get ID project/doc.html > work/project/doc.html` first
+To revise: `canvi get ID project/doc.html > work/project/doc.html` first
 (people edit by hand), change it, publish again. For a small change:
-`easel edit ID project/doc.html --old "31 March" --new "30 April"`. If the
+`canvi edit ID project/doc.html --old "31 March" --new "30 April"`. If the
 publish is refused because the document changed, read it again and redo your
 change on the new text.
 
 People comment on a passage from the viewer. When a thread is sent to you,
-change the document, reply and resolve (see `easel skill`).
+change the document, reply and resolve (see `canvi skill`).

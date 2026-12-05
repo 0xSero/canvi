@@ -1,7 +1,7 @@
 // Sheet: a grid people fill in together. Each row is a document
 // (rows/<id>: {pos, a, b, c…}) and the column names are one more
 // (meta/sheet: {cols}), so two people editing different cells never collide
-// and an agent fills it with `easel doc`. Cells starting with "=" are formulas.
+// and an agent fills it with `canvi doc`. Cells starting with "=" are formulas.
 (async () => {
   const $ = (tag, props = {}, ...kids) => {
     const el = Object.assign(document.createElement(tag), props)
@@ -9,7 +9,7 @@
     return el
   }
   const [db, user] = await Promise.all(['db', 'user'].map(n => claude.use(n)))
-  if (!db) return void document.body.append('Open this sheet in Easel.')
+  if (!db) return void document.body.append('Open this sheet in Canvi.')
   const table = document.getElementById('sheet'), meta = db.doc('meta/sheet')
   const can = ['interact', 'edit', 'owner'].includes((await user.me()).role)
   const key = c => String.fromCharCode(97 + c) // column 0 is stored under "a"
