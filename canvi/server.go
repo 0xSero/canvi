@@ -56,6 +56,8 @@ type Server struct {
 	url  string // public base URL, e.g. https://canvi.example.ts.net
 	addr string // the loopback address it listens on
 	dev  string // fixed identity for local development and tests
+	pub  string // base URL of the public, read-only server; empty when there is none (public.go)
+	padr string // the address that one listens on
 }
 
 type ctx struct {
@@ -168,7 +170,7 @@ func (sv *Server) api(min int, h func(http.ResponseWriter, *http.Request, *ctx))
 func (sv *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/me", sv.api(0, func(w http.ResponseWriter, r *http.Request, c *ctx) {
-		ok(w, map[string]string{"login": c.login, "url": sv.url})
+		ok(w, map[string]string{"login": c.login, "url": sv.url, "public": sv.pub})
 	}))
 	mux.HandleFunc("GET /api/a", sv.api(0, sv.list))
 	mux.HandleFunc("POST /api/a", sv.api(0, sv.create))
@@ -233,6 +235,7 @@ type view struct {
 	*Meta
 	Role  string          `json:"role"`
 	URL   string          `json:"url"`
+	Link  string          `json:"publicUrl,omitempty"` // where anyone may read it, while it is public
 	Caps  []string        `json:"caps"`
 	Files map[string]File `json:"files,omitempty"`
 }
@@ -248,6 +251,9 @@ func (sv *Server) show(m *Meta, login string, files bool) view {
 		c.Subs = nil
 	}
 	v := view{Meta: &c, URL: sv.url + "/a/" + m.ID}
+	if m.Public && sv.pub != "" {
+		v.Link = sv.pub + "/p/" + m.ID
+	}
 	for name, n := range rank {
 		if n == r {
 			v.Role = name
@@ -324,18 +330,23 @@ func (sv *Server) patch(w http.ResponseWriter, r *http.Request, c *ctx) {
 	var in struct {
 		Title  *string
 		Access *string
+		Public *bool
 		Grants map[string]*string
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
 		fail(w, 400, "bad JSON")
 		return
 	}
-	if (in.Access != nil || in.Grants != nil) && c.role < 5 {
+	if (in.Access != nil || in.Public != nil || in.Grants != nil) && c.role < 5 {
 		fail(w, 403, "only the owner changes sharing")
 		return
 	}
 	if in.Access != nil && *in.Access != "private" && *in.Access != "tailnet" {
 		fail(w, 400, "access is private or tailnet")
+		return
+	}
+	if in.Public != nil && *in.Public && (sv.pub == "" || c.m.Type == "type") {
+		fail(w, 400, "this server has no public address: start it with serve --public-url")
 		return
 	}
 	for _, g := range in.Grants {
@@ -350,6 +361,9 @@ func (sv *Server) patch(w http.ResponseWriter, r *http.Request, c *ctx) {
 		}
 		if in.Access != nil {
 			m.Access = *in.Access
+		}
+		if in.Public != nil {
+			m.Public = *in.Public
 		}
 		for who, g := range in.Grants {
 			if m.Grants == nil {
@@ -551,26 +565,35 @@ func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 		n = m.Head
 	}
 	files, _, err := sv.st.Files(id, n)
-	p := r.PathValue("path")
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	sv.page(w, r, m, files, r.PathValue("path"), sv.url, sv.url+"/c/"+r.PathValue("token")+"/")
+}
+
+// page writes one file of an artifact as a page that can do nothing but show
+// itself. base is the address of the server answering, and own the address
+// this version's files are under. Both servers send every file through here.
+func (sv *Server) page(w http.ResponseWriter, r *http.Request, m *Meta, files map[string]File, p, base, own string) {
 	if p == "" {
 		p = "index.html"
 	}
 	f, has := files[p]
-	if err != nil || !has {
+	if !has {
 		http.Error(w, "not found", 404)
 		return
 	}
-	own := sv.url + "/c/" + r.PathValue("token") + "/"
 	cdn := " https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com"
 	h, inline, content := w.Header(), "'unsafe-inline' ", m.Type != "" && strings.HasPrefix(p, "project/")
 	if m.Type != "" {
 		inline = ""
 	}
 	h.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-downloads; default-src 'none'; "+
-		"script-src "+inline+own+" "+sv.url+"/_/rt.js "+sv.url+"/_/shot.js"+cdn+"; "+
-		"style-src 'unsafe-inline' "+own+" "+sv.url+"/_/kit.css https://fonts.googleapis.com; font-src data: "+own+" "+sv.url+"/_/hanken.woff2 https://fonts.gstatic.com; "+
-		"img-src data: blob: "+own+"; media-src data: blob: "+own+"; connect-src "+own+" "+sv.url+"/_/kit.css "+sv.url+"/_/hanken.woff2 https://fonts.googleapis.com https://fonts.gstatic.com; "+ // a page reads its own fonts to draw itself as a picture
-		"frame-src 'none'; form-action 'none'; webrtc 'block'; base-uri "+own+"; frame-ancestors "+sv.url)
+		"script-src "+inline+own+" "+base+"/_/rt.js "+base+"/_/shot.js"+cdn+"; "+
+		"style-src 'unsafe-inline' "+own+" "+base+"/_/kit.css https://fonts.googleapis.com; font-src data: "+own+" "+base+"/_/hanken.woff2 https://fonts.gstatic.com; "+
+		"img-src data: blob: "+own+"; media-src data: blob: "+own+"; connect-src "+own+" "+base+"/_/kit.css "+base+"/_/hanken.woff2 https://fonts.googleapis.com https://fonts.gstatic.com; "+ // a page reads its own fonts to draw itself as a picture
+		"frame-src 'none'; form-action 'none'; webrtc 'block'; base-uri "+own+"; frame-ancestors "+base)
 	if content {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
 	}
@@ -590,7 +613,7 @@ func (sv *Server) content(w http.ResponseWriter, r *http.Request) {
 	// A page being navigated to gets its runtime before any of its own script.
 	// A page reading a file with fetch gets the bytes as stored.
 	if d := r.Header.Get("Sec-Fetch-Dest"); strings.HasPrefix(ct, "text/html") && (d == "iframe" || d == "document") && !content {
-		w.Write([]byte(`<!doctype html><script src="` + sv.url + `/_/rt.js"></script>`))
+		w.Write([]byte(`<!doctype html><script src="` + base + `/_/rt.js"></script>`))
 	}
 	w.Write(b)
 }
@@ -846,7 +869,7 @@ func (sv *Server) seedTypes() error {
 	return nil
 }
 
-func serve(dir, addr, url, dev string) error {
+func serve(dir, addr, url, dev, pubAddr, pubURL string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("listen on a loopback address and put `tailscale serve` in front: identity comes from its headers")
@@ -855,9 +878,19 @@ func serve(dir, addr, url, dev string) error {
 	if err != nil {
 		return err
 	}
-	sv := &Server{st: st, url: strings.TrimRight(url, "/"), addr: addr, dev: dev}
+	sv := &Server{st: st, url: strings.TrimRight(url, "/"), addr: addr, dev: dev, pub: strings.TrimRight(pubURL, "/"), padr: pubAddr}
 	if err := sv.seedTypes(); err != nil {
 		return err
+	}
+	if sv.pub != "" {
+		if sv.pub == sv.url || pubAddr == addr {
+			return fmt.Errorf("the public server needs an address and a port of its own")
+		}
+		fmt.Fprintf(os.Stderr, "canvi: serving what is public at %s on %s\n", sv.pub, pubAddr)
+		go func() {
+			fmt.Fprintf(os.Stderr, "canvi: public server: %v\n", sv.servePublic())
+			os.Exit(1)
+		}()
 	}
 	fmt.Fprintf(os.Stderr, "canvi: serving %s on %s (data in %s)\n", sv.url, addr, dir)
 	return (&http.Server{Addr: addr, Handler: sv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe()

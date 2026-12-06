@@ -35,6 +35,7 @@ artifacts layer on. A new type is a folder under `types/`.
 
     store.go    the nine things, on disk as files
     server.go   the HTTP API, access rules, and the sandbox headers
+    public.go   the public server: read-only, for what owners made public
     cli.go      the command line, and `canvi node`
     web/        the gallery and viewer (shell.js), the page runtime (rt.js), the
                 look shared with the editors and any page that wants it (kit.css),
@@ -157,7 +158,30 @@ the agent reads comments with `canvi comment ls`.
   pulled files inside the folder it was given and nowhere else, bounds what it
   reads, and strips control characters from what it prints.
 
+- **The public server is a different server.** With `--public-url` the
+  program also listens on a second port, for artifacts whose owner set
+  `public`. It shares the store and one function (the one that sends a file
+  with its sandbox policy) with the main server, and nothing else: it reads no
+  identity header, has no route that writes, refuses every method but GET and
+  HEAD, and answers only under its own name. An artifact that is not public
+  answers 404 there, the same as one that does not exist, and so does every
+  address that is not `/p/ID…` or one of four static files. It serves the
+  current version's files, the page's own documents without who wrote them,
+  and a plain page's HTML; never comments, `users/` documents, history,
+  grants, logins or agent sessions. Its viewer (`web/pub.js`) answers a page's
+  calls as the shell does, and refuses every write before the server would.
+  Answers are `no-store` and marked `noindex`; at most 64 are written at once.
+  Its viewer frames a page without dialogs and without the whole screen, which
+  a page shown to strangers could use to pass for something else.
+
 ### Known limits, stated plainly
+
+- Public means public. Whoever has the link reads the artifact and everything
+  its page can read: its files and its documents. The link follows the current
+  version, so what an editor publishes next is public the moment it is
+  published. The link is the artifact's id, so it cannot be changed without
+  publishing the page again as a new artifact. There is no rate limit beyond
+  the 64 answers at once: put one in the proxy in front if you need it.
 
 - Any program running on the host machine can reach the loopback port and
   claim any identity. Host it on a machine only you use, as you would any
@@ -209,7 +233,7 @@ Not tested: browsers other than Chromium, a real `tailscale serve` in front
 
     go build -o canvi . && node test/e2e.mjs      # needs Node 22+ and chromium
 
-There are no unit tests. Every one of the 49 tests starts the real server, drives it with
+There are no unit tests. Every one of the 53 tests starts the real server, drives it with
 the real command line as an agent would, and opens real pages in headless
 Chromium as a person would. Only the `t3` command is replaced by a stub.
 

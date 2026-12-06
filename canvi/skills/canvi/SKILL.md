@@ -137,6 +137,14 @@ An artifact is private to the person whose session published it.
 `--grant login=view|comment|interact|edit` gives one person a role. Share only
 when asked.
 
+`canvi share ID --public` makes it readable by anyone on the internet who has
+the link it prints (`public: https://…/p/ID`): read-only, no login, following
+the current version. It needs a server set up with a public address; without
+one the command says so. `--public=off` takes the link down at once. Making
+something public cannot be taken back from whoever already read it, so do it
+only when the person asks for a public link in so many words, and tell them
+what the link shows: the page, its files and its documents.
+
 ## Types: things people edit by hand
 
 A plain page is yours to write. When the person should be able to change the

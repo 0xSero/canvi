@@ -16,6 +16,7 @@ import { launch } from './browser.mjs'
 const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'canvi')
 const tmp = mkdtempSync(join(tmpdir(), 'canvi-e2e-'))
 const port = 20000 + Math.floor(Math.random() * 20000), url = `http://127.0.0.1:${port}`
+const pubPort = port + 5, pub = `http://127.0.0.1:${pubPort}` // the public, read-only server
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const procs = []
 const start = (args, env = {}) => {
@@ -64,7 +65,7 @@ async function test(name, fn) {
   }
 }
 
-start(['serve', '--data', join(tmp, 'data'), '--addr', `127.0.0.1:${port}`, '--dev-user', 'owner@test'])
+start(['serve', '--data', join(tmp, 'data'), '--addr', `127.0.0.1:${port}`, '--dev-user', 'owner@test', '--public-url', pub, '--public-addr', `127.0.0.1:${pubPort}`])
 await until('the server', async () => (await fetch(url + '/api/me')).ok)
 const browser = await launch()
 let page // artifact id of the plain page used across tests
@@ -1102,6 +1103,124 @@ await test('two fingers move and scale a canvas and a whiteboard, and drag nothi
   await spread(plain)
   await plain.waitFor(`visualViewport.scale > 2`)
   await plain.close()
+})
+
+// ---------------------------------------------------------------- the public link
+
+await test('public: off by default, on by the owner alone, and off again at once', async () => {
+  const id = idOf(canvi(['publish', file('pub.html', '<title>Open letter</title><h1>for anyone</h1>')]))
+  const code = async path => (await fetch(pub + path)).status
+  const all = () => Promise.all(['', '/info', '/c/index.html', '/dl'].map(p => code(`/p/${id}${p}`)))
+  assert.deepEqual(await all(), [404, 404, 404, 404])
+  canvi(['share', id, '--grant', 'guest@test=edit'])
+  canvi(['share', id, '--public'], { user: 'guest@test', fails: true }) // an editor is not the owner
+  assert.match(canvi(['share', id, '--public']), new RegExp(`public: ${pub}/p/${id}`))
+  assert.deepEqual(await all(), [200, 200, 200, 200])
+  assert.match(canvi(['share', id]), /public: /) // asking again shows the link
+  const info = await (await fetch(`${pub}/p/${id}/info`)).json()
+  assert.deepEqual([info.title, info.version, info.type], ['Open letter', 1, ''])
+  assert.doesNotMatch(JSON.stringify(info), /owner|guest@test|grants|subs|thread/) // what it is, never whose
+  const dl = await fetch(`${pub}/p/${id}/dl`)
+  assert.match(dl.headers.get('content-disposition'), /attachment/)
+  assert.equal(await dl.text(), '<title>Open letter</title><h1>for anyone</h1>') // as written, without the runtime
+  canvi(['publish', file('pub.html', '<title>Open letter</title><h1>second thoughts</h1>'), '--id', id])
+  assert.match(await (await fetch(`${pub}/p/${id}/c/index.html`)).text(), /second thoughts/) // the link follows the page
+  assert.doesNotMatch(canvi(['share', id, '--public=off']), /public: /)
+  assert.deepEqual(await all(), [404, 404, 404, 404])
+})
+
+await test('public: the server shows and does nothing else', async () => {
+  const id = idOf(canvi(['publish', file('pub2.html', '<title>Shown</title><p>x</p>')]))
+  const hidden = idOf(canvi(['publish', file('pub3.html', '<title>Kept</title><p>SECRET</p>')]))
+  canvi(['share', id, '--public'])
+  canvi(['share', hidden, '--access', 'tailnet']) // the whole tailnet is still not the internet
+  const code = async (path, init) => (await fetch(pub + path, init)).status
+  // no API, no gallery, no shell, no content tokens, no file of the shell's
+  for (const p of ['/', '/api/me', '/api/a', `/api/a/${id}`, `/a/${id}`, '/api/events', '/_/', '/_/shell.js', '/_/style.css', '/_/index.html', '/p/', `/p/${id}/v`, `/p/${id}/view`]) assert.equal(await code(p), 404, p)
+  const src = (await (await http('GET', `/api/a/${hidden}/view`)).json()).src
+  assert.equal(await code(src), 404) // a private content address means nothing here
+  // nothing that is not public, whoever the request claims to be
+  const claims = { 'X-Dev-User': 'owner@test', 'Tailscale-User-Login': 'owner@test', 'X-Canvi': '1' }
+  for (const p of ['', '/info', '/c/index.html', '/dl', '/d/notes/a']) assert.equal(await code(`/p/${hidden}${p}`, { headers: claims }), 404, p)
+  for (const t of ['sheet', 'doc', 'design']) assert.equal(await code(`/p/${t}/c/index.html`), 404) // a type is not an artifact of anyone's
+  // nothing is written, with any method, on any route
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    for (const p of [`/p/${id}`, `/p/${id}/d/notes/a`, `/p/${id}/c/index.html`, `/api/a/${hidden}`, '/api/a']) {
+      assert.equal(await code(p, { method, headers: { ...claims, 'Content-Type': 'application/json' }, body: '{"public":true,"access":"tailnet"}' }), 405, method + ' ' + p)
+    }
+  }
+  assert.doesNotMatch(canvi(['share', hidden]), /public: /)
+  // documents: the page's own, without who wrote them; never comments or a person's own
+  canvi(['doc', 'set', id, 'notes/a', '{"n":1}'])
+  canvi(['doc', 'set', id, 'users/owner@test/prefs', '{"theme":"dark"}'])
+  canvi(['comment', 'add', id, 'a private remark'])
+  assert.deepEqual(await (await fetch(`${pub}/p/${id}/d/notes/a`)).json(), { id: 'a', v: 1, data: { n: 1 } })
+  assert.deepEqual(await (await fetch(`${pub}/p/${id}/d/notes/`)).json(), [{ id: 'a', v: 1, data: { n: 1 } }])
+  for (const p of ['_comments/', '_comments', 'users/', 'users/owner@test/prefs', 'users/owner@test/', '../meta', 'notes/../_comments/', '%5Fcomments/', 'notes/%2e%2e/_comments/']) {
+    const r = await fetch(`${pub}/p/${id}/d/${p}`)
+    assert.doesNotMatch(await r.text(), /private remark|dark|owner@test/, p)
+    assert.notEqual(r.status, 200, p)
+  }
+  // only its own name, so no other site's name can be pointed at it
+  assert.equal(await new Promise(ok => get({ host: '127.0.0.1', port: pubPort, path: `/p/${id}/info`, headers: { Host: 'evil.test' } }, r => ok(r.statusCode))), 421)
+  assert.equal(await new Promise(ok => get({ host: '127.0.0.1', port: pubPort, path: '/api/me', headers: { Host: `127.0.0.1:${port}` } }, r => ok(r.statusCode))), 421)
+  assert.equal(await new Promise(ok => get({ host: '127.0.0.1', port, path: `/p/${id}/info`, headers: { Host: `127.0.0.1:${pubPort}` } }, r => ok(r.statusCode))), 421) // and the private server does not answer to the public name
+  const h = (await fetch(`${pub}/p/${id}/c/index.html`)).headers
+  assert.match(h.get('content-security-policy'), /^sandbox allow-scripts/)
+  assert.match(h.get('x-robots-tag'), /noindex/)
+  assert.equal(h.get('cache-control'), 'no-store')
+})
+
+await test('public: a server started without a public address makes nothing public', async () => {
+  const p2 = port + 7, alone = `http://127.0.0.1:${p2}`
+  const s = start(['serve', '--data', join(tmp, 'data-alone'), '--addr', `127.0.0.1:${p2}`, '--dev-user', 'owner@test'])
+  await until('the second server', async () => (await fetch(alone + '/api/me')).ok)
+  const id = (await (await fetch(alone + '/api/a', { method: 'POST', headers: { 'X-Canvi': '1' }, body: '{"title":"Alone"}' })).json()).artifact.id
+  const r = await fetch(`${alone}/api/a/${id}`, { method: 'PATCH', headers: { 'X-Canvi': '1' }, body: '{"public":true}' })
+  assert.equal(r.status, 400)
+  assert.match((await r.json()).error, /no public address/)
+  s.kill()
+})
+
+await test('public: a stranger sees a page, a sheet and a document, and can change none of them', async () => {
+  const plain = idOf(canvi(['publish', file('pub4.html', '<title>Poster</title><h1 id="h">hello stranger</h1><a id="out" href="https://example.com/next">out</a><script>claude.use("db").then(d => (document.body.dataset.db = String(d)))</script>')]))
+  canvi(['share', plain, '--public'])
+  const p = await browser.open(`${pub}/p/${plain}`)
+  await p.waitForFrame(`document.getElementById('h')?.textContent === 'hello stranger' && document.body.dataset.db === 'null'`) // it declared nothing, so it is given nothing
+  assert.equal(await p.eval(`document.getElementById('title').textContent`), 'Poster')
+  assert.match(await p.eval(`document.getElementById('dl').href`), new RegExp(`/p/${plain}/dl$`))
+  assert.equal(await p.frame(`origin`), 'null') // no origin, as in the private viewer
+  assert.equal(await p.frame(`fetch(${JSON.stringify(url + '/api/me')}).then(r => r.status, () => 'blocked')`), 'blocked') // and no way to the private server
+  assert.equal(await p.eval(`document.getElementById('frame').sandbox.contains('allow-modals') || document.getElementById('frame').allow.includes('fullscreen')`), false) // no dialogs, no whole screen
+  assert.equal(await p.frame(`document.documentElement.requestFullscreen().then(() => 'full', () => 'refused')`), 'refused')
+  await p.frame(`document.getElementById('out').click()`)
+  await p.waitFor(`!document.getElementById('note').hidden && document.getElementById('link').href === 'https://example.com/next'`) // a link is offered, not followed
+  await p.close()
+
+  const sheet = idOf(canvi(['new', 'sheet', '--title', 'Open budget']))
+  canvi(['doc', 'set', sheet, 'meta/sheet', '{"cols":["Item","Cost","Qty","Total"]}'])
+  canvi(['doc', 'set', sheet, 'rows/r1', '{"pos":1,"a":"Lamp","b":20,"c":2,"d":"=B1*C1"}'])
+  canvi(['share', sheet, '--public'])
+  const s = await browser.open(`${pub}/p/${sheet}`)
+  await s.waitForFrame(`[...document.querySelectorAll('td')].some(td => td.textContent === '40')`) // the formula is worked out
+  assert.equal(await s.frame(`[...document.querySelectorAll('td')].some(td => td.isContentEditable)`), false)
+  assert.equal(await s.frame(`claude.use('db').then(db => db.doc('rows/r1').update({ a: 'Mine' })).then(() => 'written', e => e.message)`), 'this view is read-only')
+  assert.equal(await s.frame(`claude.use('db').then(db => db.doc('_comments/x').get()).then(() => 'read', e => e.code)`), 'read_only_path')
+  assert.equal(await s.frame(`claude.use('user').then(u => u.me()).then(me => me.id + '|' + me.role)`), '|view') // nobody in particular
+  assert.equal(await (await fetch(`${pub}/p/${sheet}/dl`)).status, 404) // its index.html is the editor, not the sheet
+  assert.equal(JSON.parse(canvi(['doc', 'get', sheet, 'rows/r1'])).data.a, 'Lamp')
+  await s.close()
+
+  const doc = idOf(canvi(['new', 'doc', '--title', 'Open notes']))
+  file('pubdoc/project/doc.html', '<h1>Read me</h1><p>plain words</p>')
+  canvi(['publish', join(tmp, 'pubdoc'), '--id', doc])
+  canvi(['share', doc, '--public'])
+  const d = await browser.open(`${pub}/p/${doc}`)
+  await d.waitForFrame(`document.querySelector('#doc h1')?.textContent === 'Read me'`)
+  assert.equal(await d.frame(`document.getElementById('doc').isContentEditable`), false)
+  assert.equal(await d.frame(`claude.use('artifact').then(a => a.write({ 'project/doc.html': 'x' })).then(() => 'written', e => e.message)`), 'this view is read-only')
+  assert.match(canvi(['get', doc, 'project/doc.html']), /plain words/)
+  await d.close()
 })
 
 if (failed && cp) console.log('editor status: ' + (await status().catch(() => '?')) + '\nconsole:\n' + cp.logs.join('\n'))

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Canvi</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/_/kit.css">
+<style>
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+header b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+header a { flex: none; color: var(--muted); text-underline-offset: 3px; }
+#note { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#note a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-underline-offset: 3px; }
+#frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+#empty { margin: auto; color: var(--muted); }
+[hidden] { display: none !important; }
+@media print { header, #note { display: none !important; } }
+</style>
+</head>
+<body>
+<header><b id="title"></b><span class="dim" id="kind"></span><span class="grow"></span><a id="dl" hidden>Download HTML</a></header>
+<div id="note" hidden><span class="dim">This page links to</span><a id="link" target="_blank" rel="noopener noreferrer"></a><button id="dismiss">Dismiss</button></div>
+<!-- A stranger is shown a page, never a dialog or a whole screen of it: those are how a page would pass for something else. -->
+<iframe id="frame" sandbox="allow-scripts allow-forms allow-downloads"></iframe>
+<script src="/_/pub.js"></script>
+</body>
+</html>

@@ -11,6 +11,10 @@
 # service, which hands "Send to agent" comments to T3 threads; on the host it
 # runs `canvi serve` and puts it behind `tailscale serve`, for the tailnet only.
 #
+# With CANVI_PUBLIC_URL set on the host, it also serves what owners made public,
+# read-only, on 127.0.0.1:7071 (CANVI_PUBLIC_ADDR changes that). Putting that
+# port on the internet is left to you: `tailscale funnel` or a proxy of yours.
+#
 # The command comes from the latest release, unless a build was put at
 # ~/.local/bin/canvi.new first. CANVI_PORT changes the host's port from 8443.
 set -eu
@@ -96,8 +100,13 @@ if command -v systemctl >/dev/null; then
   fi
   if [ "$ROLE" = server ]; then
     units="canvi $units"
-    unit canvi "Canvi: the tailnet canvas" "serve --url $URL"
-    # serve, never funnel: the canvas answers on the tailnet and nowhere else
+    # The public address is remembered, so an update keeps it.
+    if [ -n "${CANVI_PUBLIC_URL:-}" ]; then echo "$CANVI_PUBLIC_URL" > ~/.config/canvi/public-url; fi
+    pub=$(cat ~/.config/canvi/public-url 2>/dev/null || true)
+    if [ -n "${CANVI_PUBLIC_ADDR:-}" ]; then echo "$CANVI_PUBLIC_ADDR" > ~/.config/canvi/public-addr; fi
+    padr=$(cat ~/.config/canvi/public-addr 2>/dev/null || echo 127.0.0.1:7071)
+    unit canvi "Canvi: the tailnet canvas" "serve --url $URL${pub:+ --public-url $pub --public-addr $padr}"
+    # serve, never funnel: this port answers on the tailnet and nowhere else
     port=${URL##*:}
     tailscale serve status 2>/dev/null | grep -q "${URL#https://}" || tailscale serve --bg --https="$port" http://127.0.0.1:7070
   fi

@@ -86,10 +86,19 @@ it picks them up in its next session.
 
 ## Rules
 
-- **Tailnet only.** Use `tailscale serve`. Never `tailscale funnel`, and never
-  make `canvi serve` listen on anything but loopback: it trusts the identity
-  header Tailscale adds, so a request that did not come through Tailscale could
-  claim to be anyone.
+- **The main port is tailnet only.** Put it behind `tailscale serve`. Never
+  point `tailscale funnel`, a public proxy or a tunnel at it, and never make it
+  listen on anything but loopback: it trusts the identity header Tailscale
+  adds, so a request that did not come through Tailscale could claim to be
+  anyone.
+- **Public links are a second port, and only when asked.** `canvi serve
+  --public-url URL` also listens on `127.0.0.1:7071`, read-only, for what
+  owners made public. That port, and only that one, may face the internet:
+  `tailscale funnel --bg --https=443 http://127.0.0.1:7071` (then URL is
+  `https://HOST.TAILNET.ts.net`), or a reverse proxy for a domain of the
+  person's own. With `install.sh`: `CANVI_PUBLIC_URL=URL install.sh server`,
+  which remembers it in `~/.config/canvi/public-url`. Check with
+  `curl -s -o /dev/null -w '%{http_code}' URL/api/me`, which must print 404.
 - **The address and the logins are private.** A tailnet address names the
   person's network and a login is their email. Do not put either in a commit, a
   public issue, a pull request, a screenshot or a page shared outside the

@@ -77,6 +77,7 @@ type Meta struct {
 	Owner   string            `json:"owner"`
 	Access  string            `json:"access"` // "private" or "tailnet"
 	Grants  map[string]string `json:"grants,omitempty"`
+	Public  bool              `json:"public,omitempty"` // on the internet, read-only, for anyone with the link
 	Type    string            `json:"type,omitempty"`
 	Head    int               `json:"head"`
 	Subs    []Sub             `json:"subs,omitempty"`

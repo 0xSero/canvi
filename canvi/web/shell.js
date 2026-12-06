@@ -282,7 +282,7 @@ function gallery({ list, label, filter }) {
     $('div', { className: 'items' }, shown.map(a => $('a', { className: 'item', href: '/a/' + a.id, onclick: nav },
       preview(a),
       $('b', { textContent: a.title }),
-      $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner.split('@')[0]}` })))),
+      $('span', { className: 'dim', textContent: `${kind(a)} · ${ago(a.updated)} · ${a.owner === me.login ? (a.public ? 'public on the internet' : a.access === 'tailnet' ? 'shared with the tailnet' : 'private') : 'from ' + a.owner.split('@')[0]}` })))),
     !shown.length && $('p', { className: 'empty', textContent: list.length ? 'Nothing of this kind yet.' : 'Nothing here yet. An agent publishes with: canvi publish page.html' }))
   fill(main, page)
 }
@@ -511,6 +511,12 @@ async function viewer(id) {
           roles(r, e => patch({ grants: { [login]: e.target.value } })),
           $('button', { textContent: 'Remove', onclick: () => patch({ grants: { [login]: null } }) }))),
         $('div', { className: 'row' }, who, as, $('button', { className: 'go', textContent: 'Add', onclick: () => who.value.trim() && patch({ grants: { [who.value.trim()]: as.value } }) })),
+        // The public link is another server's: read-only, for anyone who is given it.
+        me.public && $('label', { className: 'row' }, 'Anyone on the internet with the link', $('span', { className: 'grow' }),
+          $('select', { onchange: e => patch({ public: e.target.value === 'on' }) },
+            $('option', { value: 'off', textContent: 'no access', selected: !a.public }),
+            $('option', { value: 'on', textContent: 'can view', selected: !!a.public }))),
+        a.publicUrl && $('div', { className: 'row' }, $('input', { className: 'hush', value: a.publicUrl, readOnly: true }), $('button', { textContent: 'Copy public link', onclick: () => navigator.clipboard?.writeText(a.publicUrl) })),
         $('div', { className: 'row' }, $('input', { className: 'hush', value: a.url, readOnly: true }), $('button', { textContent: 'Copy link', onclick: () => navigator.clipboard?.writeText(a.url) })),
         $('div', { className: 'row' }, $('span', { className: 'grow' }), $('button', { textContent: 'Done', onclick: () => dlg.close() })))
     }

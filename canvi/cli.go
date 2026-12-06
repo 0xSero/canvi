@@ -32,6 +32,7 @@ const usage = `canvi: publish pages to the tailnet canvas, and work with them
   get <id> [path] [--v N] [--dir DIR]               show, print one file, or pull all files
   ls [--types]      log <id>      restore <id> <n>      rm <id> --yes
   share <id> [--access private|tailnet] [--grant login=role]... [--revoke login]...
+            [--public | --public=off]                 a read-only link for anyone on the internet
   doc ls|get|set|update|rm <id> <path> [json] [--if N]
   doc load <id> <collection> <file.json>            write many: {"docId": {...}, ...}
   comment ls|add|reply|resolve|send <id> [thread] [text] [--on "quoted text"]
@@ -40,6 +41,7 @@ const usage = `canvi: publish pages to the tailnet canvas, and work with them
   skill [deploy]                                    print how an agent should use canvi, or set it up
   doctor                                            check this machine's wiring
   serve [--data DIR] [--addr 127.0.0.1:7070] [--url URL] [--dev-user NAME]
+        [--public-url URL [--public-addr 127.0.0.1:7071]]   also serve what is public, read-only
 
 The server address comes from CANVI_URL or ~/.config/canvi/url.`
 
@@ -134,7 +136,7 @@ func (c *client) do(method, path string, body io.Reader, out any, hdr ...string)
 
 // parse splits arguments into positionals and --flags. Flags may repeat.
 func parse(args []string) ([]string, map[string][]string) {
-	bools := map[string]bool{"force": true, "replace": true, "all": true, "yes": true, "types": true}
+	bools := map[string]bool{"force": true, "replace": true, "all": true, "yes": true, "types": true, "public": true}
 	var pos []string
 	fl := map[string][]string{}
 	for i := 0; i < len(args); i++ {
@@ -197,7 +199,7 @@ func main() {
 			return d
 		}
 		addr := def("addr", "127.0.0.1:7070")
-		die("%v", serve(def("data", home(".local", "share", "canvi")), addr, def("url", "http://"+addr), first(fl, "dev-user")))
+		die("%v", serve(def("data", home(".local", "share", "canvi")), addr, def("url", "http://"+addr), first(fl, "dev-user"), def("public-addr", "127.0.0.1:7071"), first(fl, "public-url")))
 	case "skill":
 		name := "canvi" // how to use it; `canvi skill deploy` is how to set it up
 		if len(pos) > 0 && pos[0] == "deploy" {
@@ -249,6 +251,9 @@ func main() {
 		if a := first(fl, "access"); a != "" {
 			in["access"] = a
 		}
+		if fl["public"] != nil {
+			in["public"] = first(fl, "public") != "off"
+		}
 		grants := map[string]any{}
 		for _, g := range fl["grant"] {
 			who, r, _ := strings.Cut(g, "=")
@@ -269,6 +274,9 @@ func main() {
 			must(0, c.do("PATCH", "/api/a/"+arg(0), bytes.NewReader(body), &a))
 		}
 		fmt.Printf("access: %s\nowner: %s\n", a.Access, a.Owner)
+		if a.Link != "" {
+			fmt.Printf("public: %s\n", a.Link)
+		}
 		for who, r := range a.Grants {
 			fmt.Printf("grant: %s=%s\n", who, r)
 		}

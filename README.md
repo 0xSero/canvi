@@ -30,6 +30,11 @@ your Tailscale identity is your login.
 - **Sharing by tailnet identity.** Everything is private until you share it,
   with the whole tailnet or with one person as viewer, commenter, interactor
   or editor.
+- **A public link, when you want one.** Give the server a second address and
+  the owner of an artifact can make it public: anyone on the internet with the
+  link reads it, and downloads it, and can change nothing. That address is a
+  separate server with no accounts, no API and no route that writes. See
+  [Public links](#public-links).
 - **Pages are sandboxed.** A published page is untrusted code: it has no
   origin, no cookies, no access to the API, and no network beyond its own
   files and a short list of script and font CDNs.
@@ -73,6 +78,34 @@ To try it on one machine with no tailnet, give it a stand-in identity:
     canvi serve --dev-user you@example.com --addr 127.0.0.1:7070
     CANVI_URL=http://127.0.0.1:7070 canvi publish report.html
 
+## Public links
+
+Off unless you turn it on. The same program can run a second, read-only server
+for what owners chose to make public:
+
+    canvi serve --url https://HOST.TAILNET.ts.net:8443 --public-url https://share.example.com
+
+It listens on `127.0.0.1:7071` (`--public-addr` changes that) and needs
+something in front that speaks HTTPS for the public name. Either of these:
+
+    tailscale funnel --bg --https=443 http://127.0.0.1:7071     # no domain of your own: --public-url https://HOST.TAILNET.ts.net
+    share.example.com { reverse_proxy 127.0.0.1:7071 }          # a Caddyfile, for a domain of your own
+
+With `install.sh`, set it once on the host: `CANVI_PUBLIC_URL=https://share.example.com install.sh server`.
+
+Then, for one artifact, by its owner:
+
+    canvi share ID --public          # prints  public: https://share.example.com/p/ID
+    canvi share ID --public=off      # the link answers 404 from the next request
+
+The Share dialog has the same switch. A public link shows the current version
+and follows it. It serves the page, its files and the page's own documents (a
+sheet's rows, a whiteboard's shapes), and for a plain page the HTML to
+download. It never serves comments, history, logins, who else it is shared
+with, or anything that was not made public; those answer 404, as does every
+other address. Only point the public name at the public port: the main port
+trusts a header, and must stay on the tailnet.
+
 ## The command line
 
 | | |
@@ -82,7 +115,7 @@ To try it on one machine with no tailnet, give it a stand-in identity:
 | `canvi new design\|slides\|doc\|sheet\|whiteboard --title T` | make one of the built-in kinds; prints how to fill it |
 | `canvi get ID [PATH] [--dir D] [--v N]` | read an artifact, one file, or all of it into a folder |
 | `canvi ls`, `canvi log ID`, `canvi restore ID N`, `canvi rm ID --yes` | list, history, bring back a version, delete |
-| `canvi share ID [--access tailnet\|private] [--grant who=role] [--revoke who]` | who may see and do what |
+| `canvi share ID [--access tailnet\|private] [--grant who=role] [--revoke who] [--public\|--public=off]` | who may see and do what, and whether the internet may read it |
 | `canvi doc set\|get\|update\|ls\|load\|rm ID PATH` | the small JSON documents a page keeps its state in |
 | `canvi comment ls\|add\|reply\|resolve\|send ID` | read and answer comment threads |
 | `canvi events`, `canvi node`, `canvi doctor`, `canvi skill` | follow changes, deliver comments, check the setup, print the skill |
@@ -125,7 +158,7 @@ remain are limits of the design, written down under
 
     cd canvi && go build -o canvi . && node test/e2e.mjs      # needs Node 22+ and chromium
 
-There are no unit tests. All 49 tests start the real server, drive it with the
+There are no unit tests. All 53 tests start the real server, drive it with the
 real command line as an agent would, and open real pages in headless Chromium
 as a person would. Only the `t3` command is replaced by a stub.
 
